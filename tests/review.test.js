@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { baseExtensions, makeParser, toMarkdown, schemaFor, newId } from '../src/schema.js'
 import { collect } from '../src/review/collect.js'
@@ -66,7 +67,7 @@ async function site(open = true) {
   const jwk = { ...(await crypto.subtle.exportKey('jwk', good.publicKey)), kid: 'k1' }
   const f = join(mkdtempSync(join(tmpdir(), 'rv')), 'f.mjs')
   writeFileSync(f, readFileSync('src/review/function.js', 'utf8').replace('__SETTINGS__', JSON.stringify({ team: 't', aud: AUD, repo: 'o/r', branch: 'main', open })))
-  const { onRequest } = await import(f)
+  const { onRequest } = await import(pathToFileURL(f).href)
   const S = { file: null, v: 0, race: 0, status: 0, messages: [] }
   globalThis.fetch = async (u, o = {}) => {
     if (u === 'https://t.cloudflareaccess.com/cdn-cgi/access/certs') return Response.json({ keys: [jwk] })

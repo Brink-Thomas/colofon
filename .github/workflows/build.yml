@@ -53,8 +53,8 @@ jobs:
         with: { name: "Colofon-${{ matrix.name }}", path: out }
   release:
     needs: [look, app]
-    # Goes ahead when one system fails, as long as the update file is there.
-    if: ${{ !cancelled() && needs.look.outputs.new == 'true' }}
+    # Only when every system built and passed its tests.
+    if: needs.look.outputs.new == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
