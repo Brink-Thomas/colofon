@@ -894,72 +894,107 @@ async function gather(include, quiet) {
 }
 const fileBase = (include) => ((include.length === P.chapters.length || !P.project) ? P.title : include.length === 1 ? P.chapters[include[0]].name.replace(/\.\w+$/, '') : P.title + ' selection').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim().slice(0, 80) || 'document'
 
+/* Where exports go: remembered per document, and the document's own folder at first */
+const exportKey = () => 'exportTo:' + (P.dir || '')
+const exportDir = () => store.get(exportKey()) || store.get('exportTo:last') || P.dir
+const setExportDir = (d) => { store.set(exportKey(), d); store.set('exportTo:last', d) }
+const cleanName = (n) => n.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 120)
+
 function exportDialog(only) {
   let format = store.get('format', 'pdf')
+  let folder = desktop ? exportDir() : null
   const formats = [['pdf', 'PDF'], ['odt', 'ODT'], ['html', 'Web page'], ['md', 'Markdown']]
-  const boxes = P.chapters.map((c, i) => h('input', { type: 'checkbox', checked: only ? only.includes(i) : true }))
-  const set = (f) => boxes.forEach((b, i) => { b.checked = f(i) })
-  const each = h('input', { type: 'checkbox' })
+  const boxes = P.chapters.map((c, i) => h('input', { type: 'checkbox', checked: only ? only.includes(i) : true, onchange: () => note() }))
+  const set = (f) => { boxes.forEach((b, i) => { b.checked = f(i) }); note() }
+  const each = h('input', { type: 'checkbox', onchange: () => note() })
   const remarks = h('input', { type: 'checkbox' })
   const chosen = () => boxes.flatMap((b, i) => (b.checked ? [i] : []))
+  const several = () => each.checked && chosen().length > 1
+  const path = h('div', { class: 'path' })
+  const ext = h('span', { class: 'ext' })
+  let named = false
+  const name = h('input', { class: 'f', 'aria-label': 'File name', spellcheck: false, oninput: () => { named = true } })
+  const nameRow = h('label', { class: 'fl' }, 'File name', h('div', { class: 'where' }, name, ext))
+  const dest = desktop && h('div', { class: 'dest' }, nameRow, h('div', { class: 'fl' }, h('label', { class: 'fl' }, 'Save in'), h('div', { class: 'where' }, path, h('button', { class: 'plain', onclick: guard(async () => { const d = await pickFolder(folder); if (d) { folder = d; setExportDir(d); note() } }) }, 'Choose…'), P.dir && h('button', { class: 'plain home', title: 'Back to the folder of this document', onclick: () => { folder = P.dir; setExportDir(P.dir); note() } }, 'Document folder'))))
+  const hint = h('p', { class: 'hint' })
   const body = h('div', {},
     h('div', { class: 'fmt', role: 'radiogroup', 'aria-label': 'Format' }, formats.map(([v, l]) => h('label', {}, h('input', { type: 'radio', name: 'fmt', value: v, checked: v === format, onchange: () => { format = v; note() } }), h('span', {}, l)))),
     P.project ? h('fieldset', {}, h('legend', {}, 'Chapters'),
       h('div', { class: 'row', style: 'margin-bottom:8px' }, h('button', { class: 'plain', onclick: () => set(() => true) }, 'Whole project'), h('button', { class: 'plain', onclick: () => set((i) => i === P.active) }, 'Only the open one')),
       h('div', { class: 'chs' }, P.chapters.map((c, i) => h('label', { class: 'ck' }, boxes[i], headingOf(c.body) || c.name))),
       h('label', { class: 'ck', style: 'margin-top:6px' }, each, 'Make a separate file for each chapter')) : null,
-    h('label', { class: 'ck' }, remarks, h('span', {}, 'Include comments')), h('p', { class: 'hint' }))
-  const note = () => {
+    h('label', { class: 'ck' }, remarks, h('span', {}, 'Include comments')), dest, hint)
+  function note() {
     remarks.parentElement.hidden = format !== 'html'
-    body.lastChild.textContent = { pdf: 'Pages, margins and page numbers come from your style.', odt: 'For LibreOffice. Comments go along as real comments.', html: 'One file that reads well on a phone.', md: 'One text file. For separate files, tick the box above.' }[format]
+    if (dest) {
+      nameRow.hidden = several()
+      if (!named) name.value = fileBase(chosen())
+      ext.textContent = '.' + format
+      path.replaceChildren(h('bdi', {}, folder || 'No folder chosen yet'))
+      path.title = folder || ''
+      const home = dest.querySelector('.home')
+      if (home) home.hidden = folder === P.dir
+    }
+    hint.textContent = (several() && desktop ? 'Each file is named after its chapter. ' : '') + { pdf: 'Pages, margins and page numbers come from your style.', odt: 'For LibreOffice. Comments go along as real comments.', html: 'One file that reads well on a phone.', md: each.checked ? 'Plain text files.' : 'One plain text file.' }[format]
   }
   note()
-  const go = (what) => () => { store.set('format', format); return { what, format, include: chosen(), each: each.checked, comments: remarks.checked } }
+  const go = (what) => () => { store.set('format', format); return { what, format, include: chosen(), each: each.checked, comments: remarks.checked, folder, name: cleanName(name.value) } }
   ask('Export', null, [['Cancel', null], ['Preview pages', go('preview')], ['Export', go('export'), true]], body).then(guard(async (r) => {
     if (!r) return
     if (!r.include.length) return toast('Select at least one chapter.')
     if (r.what === 'preview') return preview(r.include)
+    if (desktop && !r.folder) { r.folder = await pickFolder(); if (!r.folder) return; setExportDir(r.folder) }
     await runExport(r)
   }))
 }
-async function runExport({ format, include, each, comments }) {
-  if (format === 'md') return exportMarkdown(include, each)
+/** folder and name come from the dialog. Without them (from the page preview) the system's own window asks. */
+async function runExport({ format, include, each, comments, folder, name }) {
   const groups = each && include.length > 1 ? include.map((i) => [i]) : [include]
-  if (format === 'pdf' && !desktop) {
-    if (inClaude) toast('This browser preview can’t write PDFs. The desktop app can. Here are the pages.')
-    return preview(include, !inClaude)
+  if (!desktop) {
+    if (format === 'md') return exportMarkdown(include, each)
+    if (format === 'pdf') {
+      if (inClaude) toast('This browser preview can’t write PDFs. The desktop app can. Here are the pages.')
+      return preview(include, !inClaude)
+    }
   }
-  let target = null
+  let targets = null
   if (desktop) {
-    target = groups.length > 1 ? await pickFolder() : await pickSave((P.dir ? join(P.dir, fileBase(include)) : fileBase(include)) + '.' + format, format.toUpperCase(), format)
-    if (!target) return
+    if (folder) targets = groups.map((g) => join(folder, (groups.length > 1 ? fileBase(g) : name || fileBase(g)) + '.' + format))
+    else {
+      const t = await pickSave(join(exportDir() || '', fileBase(include) + '.' + format), format.toUpperCase(), format)
+      if (!t) return
+      targets = [t]
+      setExportDir(dirOf(t))
+    }
+    // An export must never replace the text it is made from.
+    const own = P.dir ? Object.keys(P.files()).map((n) => join(P.dir, n).toLowerCase()) : []
+    if (targets.some((t) => own.includes(t.toLowerCase()))) return toast('That would overwrite a file of this document. Choose another name or folder.')
+    if (folder) {
+      const there = []
+      for (const t of targets) if ((await fs.mtime(t)) != null) there.push(baseOf(t))
+      if (there.length && !(await ask(there.length > 1 ? `Replace ${there.length} files?` : 'Replace this file?', `${there.slice(0, 5).join(', ')}${there.length > 5 ? '…' : ''} already ${there.length > 1 ? 'exist' : 'exists'} in that folder.`, [['Cancel', null], ['Replace', true, true]]))) return
+    }
   }
   const zip = {}
   let opened = false
   for (const [n, g] of groups.entries()) {
     toast(groups.length > 1 ? `Exporting ${n + 1} of ${groups.length}…` : 'Exporting…')
+    const file = fileBase(g) + '.' + format
+    const target = targets?.[n]
+    if (format === 'md') { pull(); await fs.write(target, groups.length > 1 || g.length === 1 ? P.chapterText(P.chapters[g[0]]) : g.map((i) => namespaced(P.chapters[i].body, i)).join('\n')); continue }
     const input3 = await gather(g)
-    const name = fileBase(g) + '.' + format
-    const path = target && (groups.length > 1 ? join(target, name) : target)
-    if (format === 'pdf') { opened = (await native('export_pdf', { html: printPage(input3), path })) === 'opened' || opened; continue }
+    if (format === 'pdf') { opened = (await native('export_pdf', { html: printPage(input3), path: target })) === 'opened' || opened; continue }
     const data = format === 'odt' ? await odt(input3) : webPage({ ...input3, comments })
-    if (path) await fs.write(path, data)
-    else if (groups.length > 1) zip[name] = typeof data === 'string' ? strToU8(data) : data
-    else await download(name, data)
+    if (target) await fs.write(target, data)
+    else if (groups.length > 1) zip[file] = typeof data === 'string' ? strToU8(data) : data
+    else await download(file, data)
   }
   if (Object.keys(zip).length) await download(fileBase(include) + '.zip', zipSync(zip))
-  toast(opened ? 'No Chrome, Edge or Chromium found, so the pages opened in your browser. Choose “Save as PDF” in its print window.' : !desktop ? 'Export ready.' : `Saved ${groups.length > 1 ? groups.length + ' files' : baseOf(target)}.`)
+  toast(opened ? 'No Chrome, Edge or Chromium found, so the pages opened in your browser. Choose “Save as PDF” in its print window.' : !desktop ? 'Export ready.' : `Saved ${groups.length > 1 ? groups.length + ' files' : baseOf(targets[0])} in ${baseOf(dirOf(targets[0])) || dirOf(targets[0])}.`)
 }
+/** In a browser: download the text files. */
 async function exportMarkdown(include = [...P.chapters.keys()], each = true) {
   pull()
-  if (desktop) {
-    if (include.length === 1 && !P.project) return saveAs()
-    const text = include.map((i) => namespaced(P.chapters[i].body, include.length > 1 && !each ? i : null)).join('\n')
-    if (each && include.length > 1) { const dir = await pickFolder(); if (!dir) return; for (const i of include) await fs.write(join(dir, P.chapters[i].name), P.chapterText(P.chapters[i])); return toast(`Saved ${include.length} files.`) }
-    const path = await pickSave(join(P.dir || '', fileBase(include) + '.md'), 'Markdown', 'md')
-    if (path) { await fs.write(path, text); toast(`Saved ${baseOf(path)}.`) }
-    return
-  }
   const files = P.files()
   if (!P.project && Object.keys(files).length === 1) return download(P.chapters[0].name, Object.values(files)[0])
   if (!each && P.project) return download(fileBase(include) + '.md', include.map((i) => namespaced(P.chapters[i].body, i)).join('\n'))

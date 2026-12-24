@@ -135,6 +135,19 @@ try:
     r = run(d, f"const g=await colofon.gather([0,1]); return await window.__TAURI_INTERNALS__.invoke('export_pdf',{{html:colofon.printPage(g).replace('window.PagedPolyfill.preview()','Promise.reject(1)'),path:'{W}/out/x.pdf'}}).catch(e=>'refused: '+e)")
     check('an unfinished pdf is refused', r.startswith('refused') and not os.path.exists(W + '/out/x.pdf'), r)
     check('no leftovers', sorted(os.listdir(W + '/out')) == ['all.odt', 'all.pdf', 'ch2.odt', 'ch2.pdf'], os.listdir(W + '/out'))
+    # The export dialog: remembered folder, own name, asking before replacing
+    os.makedirs(W + '/elsewhere')
+    say = lambda: d.execute_script("return document.querySelector('#toast')?.textContent || ''")
+    def export(fmt, name=None, home=False):
+        d.find_element('css selector', '#top .primary').click(); time.sleep(.3); d.find_element('xpath', f"//dialog//label[.='{fmt}']").click()
+        if home: d.find_element('css selector', 'dialog .home').click()
+        if name: b = d.find_element('css selector', 'dialog [aria-label="File name"]'); b.clear(); b.send_keys(name)
+        d.save_screenshot('/tmp/desk/export.png'); shown = d.find_element('css selector', 'dialog .path').text
+        d.find_element('xpath', "//dialog//button[.='Export']").click(); time.sleep(2.5); return shown
+    d.execute_script("localStorage.setItem('colofon.exportTo:' + colofon.P.dir, JSON.stringify(arguments[0]))", W + '/elsewhere')
+    shown = export('ODT', 'My: thesis?'); check('export to a chosen folder', shown.endswith('elsewhere') and os.listdir(W + '/elsewhere') == ['My thesis.odt'], (shown, os.listdir(W + '/elsewhere'), say()))
+    export('ODT', 'My thesis'); check('asks before replacing', 'Replace this file?' in d.find_element('css selector', 'dialog').text); d.find_element('xpath', "//dialog//button[.='Cancel']").click(); time.sleep(.3)
+    keep = open(A + '/01.md').read(); export('Markdown', '01', home=True); check('never overwrites the text itself', 'overwrite' in say() and open(A + '/01.md').read() == keep, say())
     # Sync, first computer
     git = "colofon.setGit({repo:'me/thesis',branch:'main',api:'http://127.0.0.1:8100',auto:false,web:true,known:{}},'tok');"
     run(d, git + "await colofon.sync()")

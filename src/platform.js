@@ -32,9 +32,9 @@ export async function pickSave(defaultPath, name, ext) {
   const { save } = await import('@tauri-apps/plugin-dialog')
   return save({ defaultPath, filters: [{ name, extensions: [ext] }] })
 }
-export async function pickFolder() {
+export async function pickFolder(defaultPath) {
   const { open } = await import('@tauri-apps/plugin-dialog')
-  return open({ directory: true })
+  return open({ directory: true, defaultPath: defaultPath || undefined })
 }
 export function pickBrowser(accept, multiple = false) {
   return new Promise((resolve) => {
