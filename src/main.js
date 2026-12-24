@@ -11,8 +11,8 @@ import { THEMES, DOC_CSS, TEMPLATE, themeCss, fullCss, docVars, safeCss, flatten
 import { ALL_FONTS } from './fonts.js'
 import { printPage, webPage, MATH_CSS } from './export-html.js'
 import { odt, pageSetup } from './export-odt.js'
-import { GitHub, syncRepo, safePath } from './github.js'
-import { INBOX, GUARD, guardFile, readAccess } from './review/index.js'
+import { GitHub, syncRepo, safePath, editFile, putInReview, mergeText, mergeConfig } from './github.js'
+import { INBOX, tidyInbox, GUARD, guardFile, readAccess } from './review/index.js'
 import { collect, remark } from './review/collect.js'
 import { newId, toMarkdown } from './schema.js'
 import { localImages, metaImages, isImage } from './images.js'
@@ -429,7 +429,7 @@ function headingList() {
 
 const PANELS = () => [['details', 'Document'], ['sources', 'Sources'], ['style', 'Style'], ...(desktop ? [['versions', 'Versions'], ['sync', 'Sync']] : [])]
 const fileMenu = () => [
-  ['New thesis project…', cmd.newProject], ['New single file', cmd.newSingle], ['Open…', cmd.open, false, 'Ctrl O'], desktop && ['Open from GitHub…', guard(openGitHub)], null,
+  ['New thesis project…', cmd.newProject], ['New single file', cmd.newSingle], ['Open…', cmd.open, false, 'Ctrl O'], desktop && ['Open from GitHub…', guard(openGitHub)], desktop && gitCfg() && draftsCfg() && ['Put in review…', putInReviewNow], null,
   ['Save', cmd.save, false, 'Ctrl S'], desktop && ['Save as…', cmd.saveAs], !P.project && ['Split into chapters…', cmd.split], ['Export…', () => exportDialog(), false, 'Ctrl P'], null,
   ['Open the sample thesis', guard(async () => { if (await leave()) { const p = sample(); p.pristine = true; show(p) } })], desktop && ['Update Colofon…', updateDialog],
 ]
@@ -1034,8 +1034,13 @@ async function github(cfg = gitCfg()) {
   if (!cfg) throw new Error('Connect a GitHub repository first, under Sync.')
   token ??= await native('secret_get', { account: 'github' })
   if (!token) { openPanel('sync'); throw new Error('Enter your GitHub token again.') }
-  return new GitHub({ ...cfg, token })
+  return new GitHub({ ...cfg, branch: workBranch(cfg), token })
 }
+/* Drafts: with { branch } set, all work goes to that branch, and the branch that the web page is
+   built from only changes when the text is put in review. Kept in the project, for every computer. */
+const draftsCfg = () => (P.project ? P.config?.drafts : gitCfg()?.drafts) || null
+const workBranch = (cfg) => draftsCfg()?.branch || cfg.branch
+const SKIP = '[CI Skip] ' // Cloudflare builds nothing for a commit that starts with this
 /** Which files on GitHub belong to this document. */
 function wanted(path) {
   if (/^(functions|reviews)\//.test(path)) return false
@@ -1051,6 +1056,12 @@ function setReview(v) {
 /** Puts comments from the web page into the chapters. Returns the ids of those that are safely on disk. */
 async function takeIn(items, all) {
   pull()
+  // Another computer may have collected some already, without having ticked them off yet.
+  const text = P.chapters.map((c) => c.body).join('\n')
+  const line = (x) => { const r = remark(x); return `${r.author} (${r.date}): ${r.text}<<}` }
+  const here = items.filter((x) => text.split(line(x)).length - 1 >= all.filter((y) => line(y) === line(x)).length).map((x) => x.id)
+  items = items.filter((x) => !here.includes(x.id))
+  if (!items.length) return here
   const raw = !source.hidden
   const doc = (c) => (raw ? editor.parse(c.body) : c === P.chapter ? editor.state.doc : c.state ? c.state.doc : editor.parse(c.body))
   const { steps, taken } = collect(P.chapters.map((c) => ({ name: c.name, doc: doc(c) })), items, newId, all)
@@ -1067,7 +1078,7 @@ async function takeIn(items, all) {
   }
   await flush()
   if (P.dirty.size) return []
-  return taken.filter((id) => { const x = items.find((k) => k.id === id), r = remark(x); return P.chapters.some((c) => c.body.includes(`${r.author} (${r.date})`)) })
+  return here.concat(taken.filter((id) => { const x = items.find((k) => k.id === id), r = remark(x); return P.chapters.some((c) => c.body.includes(`${r.author} (${r.date})`)) }))
 }
 let syncing = false, lastSync = 0
 const sync = async (quiet, name, always = !!name) => {
@@ -1081,37 +1092,44 @@ const sync = async (quiet, name, always = !!name) => {
     await flush()
     const gh = await github(cfg)
     setStatus('Syncing…')
-    const known = cfg.known || {}
+    const work = workBranch(cfg), apart = work !== cfg.branch
+    let known = cfg.known || {}
+    if (work !== (cfg.on || cfg.branch)) {
+      // Drafts were switched on or off on another computer. What both sides share is where the branches parted.
+      const was = cfg.on || cfg.branch
+      if (apart && !(await gh.head())) await gh.branchFrom((await new GitHub({ ...cfg, token }).head()).commit)
+      const { base } = await gh.compare(was)
+      known = Object.fromEntries(Object.entries((await gh.at(base)).files).filter(([f]) => wanted(f)))
+    }
     const local = [...Object.keys(P.files()), ...metaImages(P.meta), ...P.chapters.flatMap((c) => localImages(c.body))]
-    const label = (r) => name || (r.sent.length + r.merged.length ? 'Update ' + [...r.sent, ...r.merged].slice(0, 3).join(', ') + (r.sent.length > 3 ? ` and ${r.sent.length - 3} more` : '') : 'Update web page')
+    const label = (r) => (apart ? SKIP : '') + title(r)
+    const title = (r) => name || (r.sent.length + r.merged.length ? 'Update ' + [...r.sent, ...r.merged].slice(0, 3).join(', ') + (r.sent.length > 3 ? ` and ${r.sent.length - 3} more` : '') : 'Update web page')
     const io = { read: (n) => fs.readOr(join(p.dir, n)), write: (n, b) => fs.write(join(p.dir, n), b) }
-    const page = async () => webPage({ ...(await gather([...P.chapters.keys()])), comments: !!cfg.webComments, review: reviewCfg() && P.chapters.map((c) => c.name) })
-    const files = () => ({ ...(cfg.web || reviewCfg() ? { [WEB]: page } : {}), ...(reviewCfg() ? { [GUARD]: () => guardFile({ ...reviewCfg(), repo: cfg.repo, branch: cfg.branch }) } : {}) })
+    const files = () => (apart ? {} : siteFiles(cfg))
     const r = await syncRepo(gh, io, { local, wanted, known, message: label, always, extra: files() })
     if (P !== p) return
     let taken = cfg.taken || [], fresh = 0
-    const remember = () => store.set(gitKey(), { ...gitCfg(), known, taken })
+    const remember = () => store.set(gitKey(), { ...gitCfg(), known, taken, on: work })
     remember()
     if (r.received.length || r.merged.length) { if (P.dirty.size || P.chapter.stale) await flush(); else await reload() }
-    if (reviewCfg() && r.remote[INBOX] && !r.again) {
+    const front = apart ? new GitHub({ ...cfg, token }) : gh
+    const box = reviewCfg() && !r.again ? (apart ? (await front.head())?.files : r.remote)?.[INBOX] : null
+    if (box) {
       const read = async (sha) => { try { return JSON.parse(dec(await gh.blob(sha))).items || [] } catch { return [] } }
-      const items = await read(r.remote[INBOX])
+      const items = await read(box)
       taken = taken.filter((id) => items.some((x) => x.id === id))
       const open = items.filter((x) => !x.done && !taken.includes(x.id))
       const got = open.length ? await takeIn(open, items) : []
       fresh = got.length
       taken.push(...got)
       remember()
-      // The comments and the note that they were collected travel in one commit.
+      // The comments are on GitHub before, or together with, the note that they were collected.
       if (items.some((x) => !x.done && taken.includes(x.id))) {
-        const at = new Date().toISOString()
-        const inbox = async (remote) => {
-          if (!remote[INBOX]) return null
-          const all = JSON.parse(dec(await gh.blob(remote[INBOX]))).items || []
-          return JSON.stringify({ items: all.filter((x) => !x.done || Date.now() - Date.parse(x.done) < 172800000).map((x) => (!x.done && taken.includes(x.id) ? { ...x, done: at } : x)) }, null, 1)
-        }
-        const r2 = await syncRepo(gh, io, { local, wanted, known, message: () => `Collect ${fresh || 'review'} ${fresh === 1 ? 'comment' : 'comments'}`, always: true, extra: { [INBOX]: inbox, ...files() } })
+        const inbox = async (remote) => (remote[INBOX] ? tidyInbox(dec(await gh.blob(remote[INBOX])), taken, true) : null)
+        const note = (r) => `${apart ? SKIP : ''}Collect ${fresh || 'review'} ${fresh === 1 ? 'comment' : 'comments'}`
+        const r2 = await syncRepo(gh, io, { local, wanted, known, message: note, always: !apart, extra: apart ? {} : { [INBOX]: inbox, ...files() } })
         remember()
+        if (apart && !r2.again) await editFile(front, INBOX, SKIP + 'Comments collected', (t) => t && tidyInbox(t, taken, false))
         r.conflicts.push(...r2.conflicts)
         if (r2.received.length || r2.merged.length) { if (P.dirty.size || P.chapter.stale) await flush(); else await reload() }
         if (r2.again) r.again = true
@@ -1123,7 +1141,86 @@ const sync = async (quiet, name, always = !!name) => {
     else if (name) toast(`Version “${name}” saved.`)
     else if (!quiet) toast(r.received.length ? `Synced. ${r.received.length} ${r.received.length === 1 ? 'file' : 'files'} updated here.` : 'Synced.')
     if (r.again) autoSync(5000)
-  } catch (e) { if (P === p) setStatus('Saved, not synced'); if (!quiet) throw e } finally { syncing = false }
+    return !r.again
+  } catch (e) { if (P === p) setStatus('Saved, not synced'); if (!quiet || quiet === 'step') throw e } finally { syncing = false }
+}
+/** What the website consists of: the page, and the guard in front of it. */
+const siteFiles = (cfg) => ({
+  ...(cfg.web || reviewCfg() ? { [WEB]: async () => webPage({ ...(await gather([...P.chapters.keys()])), comments: !!cfg.webComments, review: reviewCfg() && P.chapters.map((c) => c.name) }) } : {}),
+  ...(reviewCfg() ? { [GUARD]: () => guardFile({ ...reviewCfg(), repo: cfg.repo, branch: cfg.branch }) } : {}),
+})
+/** A sync that has to succeed before the next step. */
+async function syncNow() {
+  for (let i = 0; i < 5; i++) { while (syncing) await new Promise((r) => setTimeout(r, 200)); if (await sync('step')) return }
+  throw new Error('The text kept changing. Try again when you have stopped typing.')
+}
+/** Everything as it is now goes to the branch that the web page is built from. */
+async function toReview(sure) {
+  await syncNow()
+  const cfg = gitCfg(), drafts = await github(cfg), front = new GitHub({ ...cfg, token })
+  const [now, shown, apart] = [await drafts.head(), await front.head(), await drafts.compare(cfg.branch)]
+  const changed = P.chapters.filter((c) => now.files[c.name] !== shown.files[c.name])
+  const other = Object.keys(now.files).some((f) => wanted(f) && now.files[f] !== shown.files[f] && !P.chapters.some((c) => c.name === f))
+  // Changes made straight in the review version matter only when the draft doesn't hold them yet.
+  const foreign = [], was = apart.files.some(wanted) ? (await drafts.at(apart.base)).files : {}
+  for (const f of apart.files.filter(wanted)) {
+    if (!shown.files[f] || now.files[f] === shown.files[f]) continue
+    const [a, b, c] = await Promise.all([now.files[f], was[f], shown.files[f]].map((sha) => (sha ? drafts.blob(sha).then(dec) : null)))
+    if (a == null || b == null || isImage(f) || (f === CONFIG ? mergeConfig(a, b, c) : mergeText(a, b, c)) !== a) foreign.push(f)
+  }
+  if (!sure || foreign.length) {
+    const ok = await ask('Put in review?', changed.length || other ? 'Reviewers will see your text as it is now, with your replies to them.' : 'Nothing changed since the last time. The page is built again from the same text.', [['Cancel', null], ['Put in review', true, true]], h('div', {},
+      changed.length > 0 && h('p', {}, 'Changed chapters:'), changed.length > 0 && h('ul', {}, changed.map((c) => h('li', {}, headingOf(c.body) || c.name))),
+      foreign.length > 0 && h('p', { class: 'warn' }, `Changed directly in the review version, and replaced by your draft: ${foreign.join(', ')}. The replaced text stays in its history on GitHub.`)))
+    if (!ok) return false
+  }
+  setStatus('Putting in review…')
+  await putInReview(drafts, front, {
+    wanted, message: 'Put in review',
+    make: async (files) => {
+      const out = {}
+      if (files[INBOX]) out[INBOX] = tidyInbox(dec(await front.blob(files[INBOX])), [], true)
+      for (const [f, make] of Object.entries(siteFiles(cfg))) out[f] = await make()
+      return out
+    },
+  })
+  store.set(gitKey(), { ...gitCfg(), reviewed: Date.now() })
+  setStatus('Saved and synced')
+  return true
+}
+const putInReviewNow = guard(async () => { try { if (await toReview()) { redrawSync(); toast('In review. The page shows it in a minute or two.') } } catch (e) { setStatus('Not put in review'); throw e } })
+const redrawSync = () => { if (!$('panel').hidden && $('panel').dataset.name === 'sync') openPanel('sync') }
+const setDrafts = (v) => {
+  if (P.project) { const { drafts: _, ...rest } = P.config || {}; P.config = v ? { ...rest, drafts: v } : rest; P.touch('config') } else store.set(gitKey(), { ...gitCfg(), drafts: v })
+}
+const markConfig = (gh, v) => editFile(gh, CONFIG, SKIP + (v ? 'Work in drafts' : 'Work without drafts'), (t) => { if (!t) return null; const { drafts: _, ...c } = JSON.parse(t); return JSON.stringify(v ? { ...c, drafts: v } : c, null, 2) + '\n' })
+async function draftsOn() {
+  await flush()
+  const cfg = gitCfg()
+  await github(cfg) // makes sure there is a token
+  const front = new GitHub({ ...cfg, token })
+  const v = { branch: cfg.branch === 'drafts' ? 'drafts-work' : 'drafts' }
+  while (syncing) await new Promise((r) => setTimeout(r, 200))
+  const gh = new GitHub({ ...cfg, branch: v.branch, token })
+  const there = await gh.head()
+  if (there && (await front.compare(v.branch)).files.some((f) => wanted(f) && f !== CONFIG)) throw new Error(`Your repository already has a branch “${v.branch}” with other text in it. Rename or delete it on GitHub first.`)
+  // Other computers learn it from the branch they already follow, so none of them keeps updating the page.
+  if (P.project) await markConfig(front, v)
+  if (there) await putInReview(front, gh, { wanted, make: () => ({}), message: SKIP + 'Drafts continue from here' })
+  else await gh.branchFrom((await front.head()).commit)
+  setDrafts(v)
+  store.set(gitKey(), { ...gitCfg(), on: v.branch })
+  await flush()
+  await syncNow()
+}
+async function draftsOff() {
+  if (!(await toReview(true))) return
+  const cfg = gitCfg()
+  if (P.project) await markConfig(await github(cfg), null)
+  setDrafts(null)
+  store.set(gitKey(), { ...gitCfg(), on: cfg.branch })
+  await flush()
+  await syncNow()
 }
 let syncTimer
 /** One commit per pause in the writing, not one per keystroke. */
@@ -1148,12 +1245,24 @@ const link = (url, text) => h('a', { href: url, onclick: (e) => { e.preventDefau
 
 function reviewers(c) {
   const v = reviewCfg()
-  const save = guard(async (next, text) => { setReview(next); await flush(); openPanel('sync'); setStatus('Syncing…'); await sync(true, null, true); toast(text) })
+  // The guard is part of the site, so with drafts it is written on its own; the text in review stays as it was.
+  const save = guard(async (next, text) => {
+    setReview(next); await flush(); openPanel('sync'); setStatus('Syncing…')
+    if (!draftsCfg()) await sync('step', null, true)
+    else {
+      await syncNow()
+      const cfg = gitCfg(), first = !v
+      if (first) { if (!(await toReview())) return toast('Saved. Reviewers can comment after you put your text in review.') }
+      else { const front = new GitHub({ ...cfg, token }); await editFile(front, GUARD, 'Reviewers: new settings', (old) => { const t = guardFile({ ...next, repo: cfg.repo, branch: cfg.branch }); return t === old ? t + '\n' : t }) }
+      setStatus('Saved and synced')
+    }
+    toast(text)
+  })
   const host = 'https://dash.cloudflare.com/'
   if (v) return [
     h('h3', {}, 'Reviewers'),
     h('label', { class: 'ck' }, h('input', { type: 'checkbox', checked: !!v.open, onchange: (e) => save({ ...v, open: e.target.checked }, e.target.checked ? 'Reviewers can comment again in a minute or two.' : 'Commenting is closed in a minute or two. The page stays readable.') }), h('span', {}, 'Reviewers can comment on the web page')),
-    h('p', { class: 'hint' }, 'Their comments appear beside your text at the next sync, with their e-mail address. Reply or resolve them here; the page follows. Everyone you invite sees these comments.'),
+    h('p', { class: 'hint' }, `Their comments appear beside your text at the next sync, with their e-mail address. Reply or resolve them here; the page follows${draftsCfg() ? ' when you put your text in review' : ''}. Everyone you invite sees these comments.`),
     h('details', { class: 'hint' }, h('summary', {}, 'Page says comments are not set up?'), h('p', {}, 'In Cloudflare, open your Pages project, then Settings, Variables and Secrets. Add a secret named GITHUB_TOKEN with a GitHub token for only this repository (Contents: read and write). Then press the button below.')),
     h('div', { class: 'row' }, h('button', { class: 'plain', onclick: () => save({ ...v }, 'The page is being built again. Give it a minute or two.') }, 'Build the page again'), h('button', { class: 'plain', onclick: guard(async () => { const got = await accessForm(v); if (got) await save({ ...v, ...got }, 'Saved. The page follows in a minute or two.') }) }, 'Change login…')),
   ]
@@ -1184,6 +1293,18 @@ function syncPanel() {
       h('h3', {}, 'When'), check('auto', 'Sync by itself after a pause in writing', c.auto),
       h('h3', {}, 'Web page'), reviewCfg() ? null : check('web', 'Add a page for reading on a phone', c.web), (c.web || reviewCfg()) && check('webComments', reviewCfg() ? 'Also show my own comments on it' : 'Show comments on it', c.webComments),
       h('p', { class: 'hint' }, `Saved as ${WEB} in the repository. It has no address until you publish it: use Cloudflare Pages with Access to keep it private, because GitHub Pages makes it public. The README has the steps.`),
+      (c.web || reviewCfg()) && h('h3', {}, 'Drafts'),
+      (c.web || reviewCfg()) && h('label', { class: 'ck' }, h('input', { type: 'checkbox', checked: !!draftsCfg(), onchange: guard(async (e) => {
+        const on = e.target.checked
+        try {
+          if (!on && !(await ask('Stop using drafts?', 'Reviewers will see your text as it is now, and every change after that at each sync.', [['Cancel', null], ['Stop using drafts', true]]))) return
+          setStatus('Syncing…')
+          await (on ? draftsOn() : draftsOff())
+          toast(on ? 'From now on the page only changes when you put your text in review.' : 'The page follows your text again.')
+        } finally { redrawSync() }
+      }) }), h('span', {}, 'Only show what I put in review')),
+      draftsCfg() && h('div', { class: 'row' }, h('button', { class: 'primary', onclick: putInReviewNow }, 'Put in review…')),
+      draftsCfg() && h('p', { class: 'hint' }, `${c.reviewed ? 'Last put in review from this computer: ' + new Date(c.reviewed).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '. ' : ''}You work in the branch “${draftsCfg().branch}”. New comments still come in at every sync.`),
       ...reviewers(c),
       h('div', { class: 'row' }, h('button', { class: 'plain', onclick: () => { store.set(gitKey(), null); openPanel('sync'); toast('Disconnected. Your files stay here and on GitHub.') } }, 'Disconnect')),
     ]
@@ -1213,7 +1334,9 @@ async function openGitHub() {
   if (!v) return
   const cfg = await connect(...v)
   const gh = new GitHub({ ...cfg, token })
-  const head = await gh.head()
+  let gh2 = gh, head = await gh.head(), on = cfg.branch
+  // A project that works in drafts continues there.
+  if (head?.files[CONFIG]) try { const b = JSON.parse(dec(await gh.blob(head.files[CONFIG]))).drafts?.branch; if (b) { gh2 = new GitHub({ ...cfg, branch: b, token }); const d = await gh2.head(); if (d) { head = d; on = b } } } catch { /* read the main branch */ }
   const texts = Object.keys(head?.files || {}).filter((f) => safePath(f) && /^[^/]+\.(md|markdown)$/i.test(f) && !/^readme/i.test(f))
   if (!head?.files[CONFIG] && !texts.length) return toast('That repository holds no Markdown documents.')
   const parent = await pickFolder()
@@ -1228,7 +1351,7 @@ async function openGitHub() {
   }
   if (!head.files[CONFIG]) await fs.write(join(dir, CONFIG), JSON.stringify({ format: 1, meta: { title: cfg.repo.split('/')[1], theme: 'thesis' }, chapters: texts }, null, 2) + '\n')
   show(await openPath(join(dir, CONFIG)))
-  store.set(gitKey(), { ...cfg, auto: true, web: WEB in head.files, known })
+  store.set(gitKey(), { ...cfg, auto: true, web: WEB in head.files, known, on })
   drawTop()
   toast('Ready. This project now syncs with GitHub.')
 }
@@ -1241,6 +1364,7 @@ function versionsPanel() {
     if (!more) page = 1
     let items
     try { items = await (await github()).versions(whole ? null : c.name, page) } catch (e) { list.replaceChildren(h('p', { class: 'hint' }, msg(e))); return }
+    items.forEach((v) => { v.message = v.message.replace(SKIP, '') })
     if (!more) list.replaceChildren()
     list.querySelector('.more')?.remove()
     if (!items.length && !more) list.append(h('p', { class: 'hint' }, 'No versions yet. They appear after the first sync.'))
@@ -1349,4 +1473,4 @@ start().then(async () => {
   if (store.get('justUpdated')) { store.set('justUpdated', false); toast(`Colofon is now version ${update.VERSION}.`) }
   if (store.get('updateRepo') && Date.now() - store.get('updateChecked', 0) > 72e6) lookForUpdate().catch(() => {})
 })
-if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, setReview, get sheets() { return sheets } }
+if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, setReview, draftsOn, draftsOff, toReview, get sheets() { return sheets } }

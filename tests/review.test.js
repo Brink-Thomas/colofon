@@ -108,6 +108,12 @@ test('comments carry the verified address, survive a race, and only their writer
   S.status = 401; assert.equal((await (await call('/api/reviews', { jwt: an })).json()).error, 'token')
   assert.equal((await (await call('/api/reviews', { jwt: an, env: {} })).json()).error, 'setup')
 })
+test('the function keeps what it does not know', async () => {
+  const { S, token, call } = await site()
+  S.file = JSON.stringify({ built: 'b', items: [{ id: '1', by: 'q', text: 't', done: '2020-01-01' }] }); S.v = 1
+  await call('/api/reviews', { jwt: await token(), method: 'POST', body: { text: 'x' } })
+  const f = JSON.parse(S.file); assert.equal(f.built, 'b'); assert.equal(f.items.length, 2)
+})
 test('a closed review can be read but not written', async () => {
   const { S, token, call } = await site(false)
   const an = await token()

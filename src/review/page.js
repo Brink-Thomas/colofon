@@ -172,7 +172,7 @@
         t.quote && !t.marks.length ? el('small', { class: 'rv-gone' }, 'The author has changed these words since.') : null,
         t.notes.map((c) => el('div', { class: 'rv-note' }, el('div', {}, el('b', {}, c.by || 'Author'), ' ', el('small', {}, when(c.at)), c.mine ? el('button', { class: 'rv-del', onclick: async () => { try { await api('DELETE', null, '?id=' + encodeURIComponent(c.id)); draw() } catch (e) { say(e.message) } } }, 'Delete') : null), el('p', {}, c.text))),
         state === 'ready' && t.id === active ? box(t.id, 'Reply', (a) => send({ on: t.id, chapter: t.chapter, quote: t.quote, before: t.before || '', after: t.after || '', text: a.value }, a), 'Reply') : null)),
-      me ? el('p', { class: 'rv-me' }, 'Signed in as ' + me + '. The author and other reviewers see this address with your comments. ', el('a', { href: '/cdn-cgi/access/logout' }, 'Sign out')) : '')
+      me ? el('p', { class: 'rv-me' }, 'This is the text of ' + when(new Date(built).toISOString()) + '. Signed in as ' + me + '. The author and other reviewers see this address with your comments. ', el('a', { href: '/cdn-cgi/access/logout' }, 'Sign out')) : '')
     for (const [id, v, on, at] of typing) { const a = [...panel.querySelectorAll('textarea')].find((x) => x.dataset.id === id); if (a && !a.value) { a.value = v; if (on) { a.focus({ preventScroll: true }); a.setSelectionRange(at, at) } } }
     panel.scrollTop = y
   }

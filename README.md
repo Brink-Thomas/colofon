@@ -132,6 +132,10 @@ Reviewers can highlight and comment on that same page, on a phone or a computer.
 
 New comments come in with every sync. Reply or press Resolve in Colofon, and the page follows. If the words a comment was about are gone, it moves to the chapter's title with those words quoted. Your own comments stay off the page, except replies to a reviewer, unless you tick *Also show my own comments on it*. Everyone you allow sees the comments of the other reviewers.
 
+#### Drafts: reviewers only see what you put in review
+
+Tick **Sync → Only show what I put in review**. Your work then goes to a branch called `drafts`, and the web page stays as it is. Press **Put in review…** (under Sync, or in the File menu) to show reviewers your text as it is now, with your replies to them. New comments still come in at every sync. The branch that Cloudflare builds stays your repository's main branch, so nothing changes there. People with access to the repository itself can still see your drafts.
+
 How it works: Colofon adds `functions/_middleware.js` to your repository. It runs on Cloudflare for every request, checks the signature of the Access sign-in, and refuses everyone else, also on addresses you forgot to protect. Comments wait in `reviews/inbox.json` until Colofon has collected them.
 
 GitHub Pages also works (*Settings → Pages → main, /docs*), but makes the text public.

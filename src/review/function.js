@@ -52,17 +52,18 @@ async function github(env, method, body) {
 }
 async function load(env) {
   const r = await github(env, 'GET')
-  if (r.status === 404) return { items: [], sha: undefined }
+  if (r.status === 404) return { items: [], rest: {}, sha: undefined }
   if (!r.ok) throw new Error('GitHub ' + r.status)
   const f = await r.json()
-  return { items: JSON.parse(text(bytes(f.content.replace(/\s/g, '')))).items || [], sha: f.sha }
+  const { items = [], ...rest } = JSON.parse(text(bytes(f.content.replace(/\s/g, ''))))
+  return { items, rest, sha: f.sha }
 }
 async function change(env, who, edit) {
   for (let i = 0; i < 6; i++) {
-    const { items, sha } = await load(env)
+    const { items, rest, sha } = await load(env)
     const next = edit(items)
     if (!next) return items
-    const data = new TextEncoder().encode(JSON.stringify({ items: next }, null, 1))
+    const data = new TextEncoder().encode(JSON.stringify({ ...rest, items: next }, null, 1))
     let s = ''
     for (const b of data) s += String.fromCharCode(b)
     // [CI Skip]: a comment alone does not need the site to be built again.
@@ -90,8 +91,7 @@ async function reviews(request, env, who) {
       if (!item || !item.text) return json({ error: 'empty' }, 400)
       const items = await change(env, who, (all) => {
         if (all.filter((x) => x.by === who && !x.done).length >= 500) throw new Error('full')
-        // Collected comments are only kept until the page has been rebuilt with them.
-        return [...all.filter((x) => !x.done || Date.now() - Date.parse(x.done) < 172800000), item]
+        return [...all, item]
       })
       return json({ me: who, id: item.id, items })
     }

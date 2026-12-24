@@ -32,13 +32,23 @@ threading.Thread(target=HTTPServer(('127.0.0.1', 23119), Z).serve_forever, daemo
 
 # A stand-in for GitHub's API
 import hashlib, urllib.parse
-G = {'blobs': {}, 'trees': {}, 'commits': {}, 'ref': None}
+G = {'blobs': {}, 'trees': {}, 'commits': {}, 'ref': None, 'refs': {}}
 def gid(o): return hashlib.sha1(json.dumps(o, sort_keys=True).encode()).hexdigest()
 def gblob(b): s = hashlib.sha1(b'blob %d\0' % len(b) + b).hexdigest(); G['blobs'][s] = b; return s
 def gcommit(t, ps, m): s = gid([t, ps, m, len(G['commits'])]); G['commits'][s] = {'tree': t, 'parents': ps, 'message': m}; return s
 def gfiles(c=None): return G['trees'][G['commits'][c or G['ref']]['tree']]
-def glog():
-    c = G['ref']; out = []
+def ghead(b): return G['ref'] if b == 'main' else G['refs'].get(b)
+def gset(b, c):
+    if b == 'main': G['ref'] = c
+    else: G['refs'][b] = c
+def ganc(c):
+    seen, todo = [], [c]
+    while todo:
+        x = todo.pop(0)
+        if x and x not in seen: seen.append(x); todo += G['commits'][x]['parents']
+    return seen
+def glog(b='main'):
+    c = ghead(b); out = []
     while c: out.append(c); c = (G['commits'][c]['parents'] or [None])[0]
     return out
 class H(BaseHTTPRequestHandler):
@@ -54,18 +64,23 @@ class H(BaseHTTPRequestHandler):
         if s.headers.get('Authorization') != 'Bearer tok': return s.out({'message': 'Bad credentials'}, 401)
         if p == '': return s.out({'private': True, 'default_branch': 'main', 'permissions': {'push': True}})
         if p.startswith('/git/') and not G['ref']: return s.out({'message': 'Git Repository is empty.'}, 409)
-        if p == '/git/ref/heads/main': return s.out({'object': {'sha': G['ref']}})
+        if p.startswith('/git/ref/heads/'): c = ghead(p[15:]); return s.out({'object': {'sha': c}}) if c else s.out({}, 404)
+        if p == '/git/refs': gset(j['ref'][11:], j['sha']); return s.out({}, 201)
+        if p.startswith('/compare/'):
+            a, b = (ghead(x) for x in p[9:].split('...')); mine = ganc(a); base = next(c for c in ganc(b) if c in mine); x, y = gfiles(base), gfiles(b)
+            return s.out({'merge_base_commit': {'sha': base}, 'files': [{'filename': f} for f in {*x, *y} if x.get(f) != y.get(f)]})
         if p == '/git/blobs': return s.out({'sha': gblob(base64.b64decode(j['content']))}, 201)
         if p.startswith('/git/blobs/'): return s.out({'content': base64.encodebytes(G['blobs'][p[11:]]).decode()})
         if p == '/git/trees': t = {**G['trees'][j['base_tree']], **{x['path']: x['sha'] for x in j['tree']}}; k = gid(t); G['trees'][k] = t; return s.out({'sha': k}, 201)
         if p.startswith('/git/trees/'): return s.out({'tree': [{'path': a, 'sha': b, 'type': 'blob'} for a, b in G['trees'][p[11:]].items()]})
         if p == '/git/commits': return s.out({'sha': gcommit(j['tree'], j['parents'], j['message'])}, 201)
         if p.startswith('/git/commits/'): return s.out({'tree': {'sha': G['commits'][p[13:]]['tree']}})
-        if p == '/git/refs/heads/main':
-            if G['commits'][j['sha']]['parents'][0] != G['ref']: return s.out({'message': 'Update is not a fast forward'}, 422)
-            G['ref'] = j['sha']; return s.out({})
+        if p.startswith('/git/refs/heads/'):
+            b = p[16:]
+            if G['commits'][j['sha']]['parents'][0] != ghead(b): return s.out({'message': 'Update is not a fast forward'}, 422)
+            gset(b, j['sha']); return s.out({})
         if p == '/commits':
-            log = glog(); f = q.get('path')
+            log = glog(q['sha']); f = q.get('path')
             if f: log = [c for c in log if gfiles(c).get(f) != (gfiles(G['commits'][c]['parents'][0]).get(f) if G['commits'][c]['parents'] else None)]
             return s.out([{'sha': c, 'commit': {'message': G['commits'][c]['message'], 'author': {'name': 'Me', 'date': '2026-12-24T00:00:00Z'}}} for c in log])
         if p.startswith('/contents/') and m == 'PUT': t = {p[10:]: gblob(base64.b64decode(j['content']))}; k = gid(t); G['trees'][k] = t; G['ref'] = gcommit(k, [], j['message']); return s.out({}, 201)
@@ -74,7 +89,7 @@ class H(BaseHTTPRequestHandler):
     do_GET = do_PUT = do_POST = do_PATCH = go
 from http.server import ThreadingHTTPServer
 threading.Thread(target=ThreadingHTTPServer(('127.0.0.1', 8100), H).serve_forever, daemon=True).start()
-def cloud_text(n): return G['blobs'][gfiles()[n]].decode()
+def cloud_text(n, b='main'): return G['blobs'][gfiles(ghead(b))[n]].decode()
 fails = []
 def check(n, ok, info=''):
     print('ok  ' if ok else 'FAIL', n, '' if ok else info)
@@ -167,7 +182,7 @@ try:
     copies = [f for f in os.listdir(B + '/My thesis') if 'other version' in f]
     check('conflict keeps both', len(copies) == 1 and 'A versie' in open(B + '/My thesis/' + copies[0]).read() and 'B versie' in cloud_text('02 two.md') and copies[0] in gfiles(), copies)
     # Versions
-    d.find_elements('css selector', '.ch > button:first-child')[1].click(); time.sleep(.5)
+    time.sleep(1.2); d.find_elements('css selector', '.ch > button:first-child')[1].click(); time.sleep(.5)
     panel(d, 'Versions'); time.sleep(1)
     rows = d.find_elements('css selector', '#panel .src'); check('versions listed', len(rows) >= 3, len(rows))
     rows[-1].find_element('css selector', 'button').click(); time.sleep(1)
@@ -198,6 +213,36 @@ try:
     run(d, "await colofon.sync()"); check('and both agree', open(A + '/02 two.md').read() == b2 and b2.count('Nog een') == 1, open(A + '/02 two.md').read())
     # Resolving here removes it from the page
     run(d, "const c = colofon.P.chapters[1]; c.body = c.body.replace(/\\{==Van==\\}\\{>>.*?<<\\}/, 'Van'); c.state = null; colofon.P.touch(c.name); await colofon.P.save(); await colofon.sync()"); check('resolved means gone from the page', '&quot;Nog een&quot;' in cloud_text('docs/index.html') and '&quot;Los&quot;' not in cloud_text('docs/index.html') and 'Los' not in cloud_text('02 two.md'), cloud_text('02 two.md'))
+    # Drafts: the page only follows when the text is put in review
+    page = cloud_text('docs/index.html'); panel(d, 'Sync'); time.sleep(.3)
+    d.find_element('xpath', "//label[contains(.,'Only show what I put in review')]").click()
+    for _ in range(60):
+        time.sleep(.5)
+        if 'only changes when' in say(): break
+    check('drafts branch made', ghead('drafts') and json.loads(cloud_text('colofon.json'))['drafts'] == {'branch': 'drafts'} == json.load(open(A + '/colofon.json'))['drafts'], say())
+    first = open(A + '/01.md').read(); edit(d, 0, first + '\nGeheime zin.\n'); run(d, "await colofon.sync()")
+    check('drafts stay out of the review version', 'Geheime zin' in cloud_text('01.md', 'drafts') and 'Geheime zin' not in cloud_text('01.md') and cloud_text('docs/index.html') == page)
+    check('no website build for drafts', all(G['commits'][c]['message'].startswith('[CI Skip]') for c in glog('drafts')[:1] + glog()[:1]), [G['commits'][c]['message'] for c in glog('drafts')[:3]])
+    # The other computer, which still follows the review branch and has unsent work of its own
+    b2 = open(B + '/My thesis/02 two.md').read(); edit(d2, 1, b2 + '\nVan de ander.\n')
+    run(d2, "await colofon.sync()"); run(d2, "await colofon.sync()"); run(d, "await colofon.sync()")
+    check('the other computer moves to drafts', 'Geheime zin' in open(B + '/My thesis/01.md').read() and 'Van de ander' in open(A + '/02 two.md').read() and 'Geheime zin' not in cloud_text('01.md') and not [f for f in os.listdir(A) if 'other version' in f and f not in copies], (open(A + '/02 two.md').read(), os.listdir(A)))
+    post(it('7', '01.md', 'Tekst', 'Bij concept')); page = cloud_text('docs/index.html'); run(d, "await colofon.sync()")
+    check('comments reach the drafts', 'Bij concept' in cloud_text('01.md', 'drafts') and 'Bij concept' not in cloud_text('01.md') and cloud_text('docs/index.html') == page and [x for x in json.loads(cloud_text('reviews/inbox.json'))['items'] if x['id'] == '7'][0].get('done'))
+    run(d2, "await colofon.sync()"); check('once on both', open(B + '/My thesis/01.md').read().count('Bij concept') == 1)
+    panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/drafts.png'); d.find_element('xpath', "//aside//button[.='Put in review…']").click(); time.sleep(3); d.save_screenshot('/tmp/desk/put.png'); dl = d.find_element('css selector', 'dialog').text
+    d.find_element('xpath', "//dialog//button[.='Put in review']").click(); time.sleep(5)
+    check('put in review', 'Een' in dl and 'directly' not in dl and 'Geheime zin' in cloud_text('docs/index.html') and 'Geheime zin' in cloud_text('01.md') and 'Bij concept&quot;' in cloud_text('docs/index.html') and G['commits'][G['ref']]['message'] == 'Put in review' and G['commits'][G['ref']]['parents'][1] == ghead('drafts'), (dl, say()))
+    check('waiting comments survive it', '7' in [x['id'] for x in json.loads(cloud_text('reviews/inbox.json'))['items']])
+    edit(d2, 0, open(B + '/My thesis/01.md').read() + '\nNog geheim.\n'); run(d2, "await colofon.sync()"); check('and the next change is a draft again', 'Nog geheim' in cloud_text('01.md', 'drafts') and 'Nog geheim' not in cloud_text('docs/index.html'))
+    tree = {**gfiles(), '01.md': gblob(cloud_text('01.md').replace('Geheime zin', 'Op GitHub zelf').encode())}; k = gid(tree); G['trees'][k] = tree; G['ref'] = gcommit(k, [G['ref']], 'edit on github.com')
+    panel(d, 'Sync'); time.sleep(.3); d.find_element('xpath', "//aside//button[.='Put in review…']").click(); time.sleep(3); dl = d.find_element('css selector', 'dialog').text; check('warns about changes made on GitHub itself', 'directly in the review version' in dl and '01.md' in dl, dl)
+    d.find_element('xpath', "//dialog//button[.='Cancel']").click(); time.sleep(.5); check('cancel changes nothing', 'Op GitHub zelf' in cloud_text('01.md')); tree = {**gfiles(), '01.md': gfiles(ghead('drafts'))['01.md']}; k = gid(tree); G['trees'][k] = tree; G['ref'] = gcommit(k, [G['ref']], 'undo')
+    panel(d, 'Versions'); time.sleep(1); check('versions read well', 'CI Skip' not in d.find_element('id', 'panel').text)
+    run(d, "await colofon.draftsOff()"); check('off again', 'Nog geheim' in cloud_text('docs/index.html') and 'drafts' not in json.loads(cloud_text('colofon.json')) and 'drafts' not in json.load(open(A + '/colofon.json')))
+    run(d2, "await colofon.sync()"); run(d2, "await colofon.sync()"); check('also there', 'drafts' not in json.load(open(B + '/My thesis/colofon.json')))
+    edit(d, 0, open(A + '/01.md').read() + '\nTussendoor.\n'); run(d, "await colofon.sync()"); run(d, "await colofon.draftsOn()"); r = run(d, "const c = colofon.P.chapters[0]; return [c.body.includes('Tussendoor'), colofon.P.config.drafts]"); check('and on again', r == [True, {'branch': 'drafts'}] and 'Tussendoor' in cloud_text('01.md', 'drafts'), r)
+    run(d2, "await colofon.sync()"); run(d2, "await colofon.sync()"); check('no loss on the other computer', 'Tussendoor' in open(B + '/My thesis/01.md').read())
     panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync.png')
     run(d, "colofon.setGit(null)"); panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync0.png')
     d2.quit(); drv2.kill()
