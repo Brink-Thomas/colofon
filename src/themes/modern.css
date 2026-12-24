@@ -1,0 +1,24 @@
+/* Modern: sans-serif, left aligned, colored headings. For reports and papers. */
+.doc {
+  --font-body: 'Source Sans 3', 'Segoe UI', sans-serif;
+  --size: 11pt;
+  --leading: 1.5;
+  --accent: #1f3fd1;
+}
+.doc h1, .doc h2, .doc h3 { color: var(--accent); font-weight: 650; }
+.doc h1 { font-size: 2.1em; }
+.doc blockquote { font-size: 1.12em; line-height: 1.4; color: var(--accent); }
+.doc a { color: var(--accent); }
+.doc th { color: var(--accent); }
+
+@page {
+  size: A4;
+  margin: 24mm 28mm 26mm;
+  @bottom-right { content: counter(page) " / " counter(pages); font: 9pt 'Source Sans 3', sans-serif; }
+}
+@media print {
+  .doc h1 { margin-top: 1.8em; }
+  .doc .titlepage { margin-bottom: 14mm; padding-bottom: 6mm; border-bottom: 2pt solid var(--accent); }
+  .doc .titlepage .title { color: var(--accent); }
+  .doc .titlepage p:not(.title, .subtitle) { margin: 0; }
+}

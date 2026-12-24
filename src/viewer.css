@@ -1,0 +1,11 @@
+:root { --ui: system-ui, sans-serif; --line: #dfe1ea; --blue: #1f3fd1; --on: #fff; }
+@media (prefers-color-scheme: dark) { :root { --line: #343848; --blue: #9db0ff; --on: #10142a; } }
+#bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left)); background: var(--bg); color: var(--fg); border-bottom: 1px solid var(--line); font: 15px var(--ui); }
+#bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; opacity: .7; }
+#bar button { min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--blue); font: 600 15px var(--ui); cursor: pointer; }
+#start { max-width: 30rem; margin: 14vh auto; padding: 0 24px; font: 17px/1.5 var(--ui); color: var(--fg); } #start h1 { font-size: 30px; line-height: 1.12; margin: 0 0 12px; text-wrap: balance; }
+#start button { min-height: 48px; padding: 0 22px; border: 0; border-radius: 8px; background: var(--blue); color: var(--on); font: 600 17px var(--ui); }
+.reading #start { display: none; } body:not(.reading) #page { display: none; }
+dialog { width: min(480px, calc(100vw - 24px)); max-height: 80vh; margin: auto auto 12px; border: 0; border-radius: 12px; padding: 10px 16px 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 var(--ui); } dialog::backdrop { background: #0b0d1c80; }
+dialog a { display: block; padding: 10px 4px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); } dialog p { margin: 0 0 12px; overflow-wrap: anywhere; } dialog small { opacity: .65; } dialog q { quotes: none; background: #ffe27a; color: #17171a; }
+[hidden] { display: none !important; }

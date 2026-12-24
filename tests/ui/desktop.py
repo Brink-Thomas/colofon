@@ -1,0 +1,187 @@
+# End-to-end test of the desktop app on Linux (needs tauri-driver, WebKitWebDriver, selenium).
+# Build first with VITE_TEST=1 npm run build, then cargo build --release --features tauri/custom-protocol.
+import os, json, shutil, subprocess, time, threading, sys, base64
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from selenium import webdriver
+from selenium.webdriver.common.options import ArgOptions
+from selenium.webdriver.common.keys import Keys
+APP = os.path.abspath('src-tauri/target/release/colofon')
+W = '/tmp/desk'; shutil.rmtree(W, ignore_errors=True)
+A, B = W + '/a/My thesis', W + '/b'
+for d in (A + '/images', B, W + '/out', W + '/homeA', W + '/homeB'): os.makedirs(d)
+open(A + '/colofon.json', 'w').write(json.dumps({'format': 1, 'meta': {'title': 'Étude', 'author': 'A', 'numbered': 'true', 'lang': 'nl', 'citations': 'apa'}, 'chapters': ['01.md', '02 two.md'], 'extra': 1}))
+open(A + '/01.md', 'w').write('# Een\n\nTekst [@zot1].[^1]\n\n![Foto](images/p.png)\n\n[^1]: Noot\n')
+open(A + '/02 two.md', 'w').write('# Twee\n\nMeer tekst.\n')
+subprocess.run(['convert', '-size', '300x150', 'xc:tomato', A + '/images/p.png'])
+picked = {'n': 0}
+class Z(BaseHTTPRequestHandler):
+    def log_message(s, *a): pass
+    def do_GET(s):
+        if s.headers.get('User-Agent', '').startswith('Mozilla'): s.send_response(403); s.end_headers(); return
+        code, body = 200, b''
+        if 'cayw?probe' in s.path: body = b'ready'
+        elif 'cayw' in s.path: picked['n'] += 1; body = b'[@zot2, p. 7]'
+        elif '/better-bibtex/' in s.path: code = 404
+        elif '/collections?' in s.path: body = json.dumps([{'key': 'K1', 'data': {'name': 'Thesis', 'parentCollection': False}}]).encode()
+        elif 'format=bibtex' in s.path:
+            assert '/collections/K1/' in s.path, s.path
+            body = b'@book{zot1, title={Z One}, author={Peeters, An}, year={2020}}\n@book{zot2, title={Z Two}, author={Maes, Bo}, year={2021}}' if 'start=0' in s.path else b''
+        s.send_response(code); s.end_headers(); s.wfile.write(body)
+threading.Thread(target=HTTPServer(('127.0.0.1', 23119), Z).serve_forever, daemon=True).start()
+
+# A stand-in for GitHub's API
+import hashlib, urllib.parse
+G = {'blobs': {}, 'trees': {}, 'commits': {}, 'ref': None}
+def gid(o): return hashlib.sha1(json.dumps(o, sort_keys=True).encode()).hexdigest()
+def gblob(b): s = hashlib.sha1(b'blob %d\0' % len(b) + b).hexdigest(); G['blobs'][s] = b; return s
+def gcommit(t, ps, m): s = gid([t, ps, m, len(G['commits'])]); G['commits'][s] = {'tree': t, 'parents': ps, 'message': m}; return s
+def gfiles(c=None): return G['trees'][G['commits'][c or G['ref']]['tree']]
+def glog():
+    c = G['ref']; out = []
+    while c: out.append(c); c = (G['commits'][c]['parents'] or [None])[0]
+    return out
+class H(BaseHTTPRequestHandler):
+    def log_message(s, *a): pass
+    def out(s, o, code=200, raw=None):
+        b = raw if raw is not None else json.dumps(o).encode(); s.send_response(code); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
+    def go(s):
+        n = int(s.headers.get('Content-Length') or 0); j = json.loads(s.rfile.read(n)) if n else None
+        u = urllib.parse.urlparse(s.path); q = dict(urllib.parse.parse_qsl(u.query)); p = urllib.parse.unquote(u.path).replace('/repos/me/thesis', ''); m = s.command
+        if u.path == '/repos/me/colofon/releases/latest' and s.headers.get('Authorization'): return s.out(G['release'])
+        if u.path == '/repos/me/colofon/releases/latest': return s.out({}, 404)
+        if u.path == '/asset': return s.out(None, 200, G['asset'])
+        if s.headers.get('Authorization') != 'Bearer tok': return s.out({'message': 'Bad credentials'}, 401)
+        if p == '': return s.out({'private': True, 'default_branch': 'main', 'permissions': {'push': True}})
+        if p.startswith('/git/') and not G['ref']: return s.out({'message': 'Git Repository is empty.'}, 409)
+        if p == '/git/ref/heads/main': return s.out({'object': {'sha': G['ref']}})
+        if p == '/git/blobs': return s.out({'sha': gblob(base64.b64decode(j['content']))}, 201)
+        if p.startswith('/git/blobs/'): return s.out({'content': base64.encodebytes(G['blobs'][p[11:]]).decode()})
+        if p == '/git/trees': t = {**G['trees'][j['base_tree']], **{x['path']: x['sha'] for x in j['tree']}}; k = gid(t); G['trees'][k] = t; return s.out({'sha': k}, 201)
+        if p.startswith('/git/trees/'): return s.out({'tree': [{'path': a, 'sha': b, 'type': 'blob'} for a, b in G['trees'][p[11:]].items()]})
+        if p == '/git/commits': return s.out({'sha': gcommit(j['tree'], j['parents'], j['message'])}, 201)
+        if p.startswith('/git/commits/'): return s.out({'tree': {'sha': G['commits'][p[13:]]['tree']}})
+        if p == '/git/refs/heads/main':
+            if G['commits'][j['sha']]['parents'][0] != G['ref']: return s.out({'message': 'Update is not a fast forward'}, 422)
+            G['ref'] = j['sha']; return s.out({})
+        if p == '/commits':
+            log = glog(); f = q.get('path')
+            if f: log = [c for c in log if gfiles(c).get(f) != (gfiles(G['commits'][c]['parents'][0]).get(f) if G['commits'][c]['parents'] else None)]
+            return s.out([{'sha': c, 'commit': {'message': G['commits'][c]['message'], 'author': {'name': 'Me', 'date': '2026-12-24T00:00:00Z'}}} for c in log])
+        if p.startswith('/contents/') and m == 'PUT': t = {p[10:]: gblob(base64.b64decode(j['content']))}; k = gid(t); G['trees'][k] = t; G['ref'] = gcommit(k, [], j['message']); return s.out({}, 201)
+        if p.startswith('/contents/'): f = gfiles(q['ref']).get(p[10:]); return s.out(None, 200, G['blobs'][f]) if f else s.out({}, 404)
+        s.out({'message': 'unexpected ' + p}, 500)
+    do_GET = do_PUT = do_POST = do_PATCH = go
+from http.server import ThreadingHTTPServer
+threading.Thread(target=ThreadingHTTPServer(('127.0.0.1', 8100), H).serve_forever, daemon=True).start()
+def cloud_text(n): return G['blobs'][gfiles()[n]].decode()
+fails = []
+def check(n, ok, info=''):
+    print('ok  ' if ok else 'FAIL', n, '' if ok else info)
+    if not ok: fails.append(n)
+def start(arg, home, port):
+    env = {**os.environ, 'HOME': home, 'XDG_DATA_HOME': home, 'XDG_CONFIG_HOME': home, 'COLOFON_NO_SANDBOX': '1', 'no_proxy': '127.0.0.1,localhost'}
+    drv = subprocess.Popen(['tauri-driver', '--port', str(port), '--native-port', str(port + 1)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    o = ArgOptions(); o.set_capability('tauri:options', {'application': APP, 'args': [arg] if arg else []}); o.set_capability('browserName', 'wry')
+    d = webdriver.Remote(f'http://127.0.0.1:{port}', options=o); d.set_script_timeout(120); time.sleep(2)
+    return drv, d
+def run(d, js): 
+    r = d.execute_async_script("const done=arguments[arguments.length-1];(async()=>{" + js + "})().then(r=>done({r}),e=>done({e:String(e&&e.stack||e)}))")
+    if 'e' in r: raise Exception(r['e'])
+    return r.get('r')
+os.environ['no_proxy'] = '127.0.0.1,localhost'
+def panel(d, name):
+    if not d.find_element('id', 'panel').is_displayed(): d.find_element('css selector', '#top [aria-label="Side panel"]').click()
+    d.find_element('xpath', f"//aside//button[@role='tab'][.='{name}']").click()
+try:
+    drv, d = start(A + '/01.md', W + '/homeA', 4500)
+    check('opens a chapter inside its project', run(d, "return [colofon.P.project, colofon.P.chapters.length, colofon.P.active, colofon.P.title]") == [True, 2, 0, 'Étude'])
+    check('image loads', run(d, "await new Promise(r=>setTimeout(r,500)); return document.querySelector('figure img').naturalWidth") == 300)
+    # Zotero
+    run(d, "colofon.P.config.zotero={collection:'K1',name:'Thesis'}; await colofon.refreshZotero(); await new Promise(r=>setTimeout(r,2200))")
+    check('zotero.bib written', 'Z Two' in open(A + '/zotero.bib').read())
+    check('zotero citation shown', '(Peeters, 2020)' in d.find_element('css selector', '.ProseMirror').text, d.find_element('css selector', '.ProseMirror').text)
+    panel(d, 'Sources'); d.find_element('css selector', '.ProseMirror p').click(); time.sleep(.2)
+    d.find_element('xpath', "//button[contains(.,'Pick in Zotero')]").click(); time.sleep(1)
+    check('zotero picker', '(Maes, 2021, p. 7)' in d.find_element('css selector', '.ProseMirror').text and picked['n'] == 1, d.find_element('css selector', '.ProseMirror').text)
+    d.save_screenshot('/tmp/desk/app.png')
+    time.sleep(2)
+    t = open(A + '/01.md').read(); check('saved to disk by itself', '[@zot2, p. 7]' in t and '[^1]: Noot' in t, t)
+    check('config keeps unknown fields', json.load(open(A + '/colofon.json')).get('extra') == 1)
+    # Changed by another program
+    time.sleep(.1); open(A + '/02 two.md', 'w').write('# Twee\n\nVan buiten.\n')
+    run(d, "dispatchEvent(new Event('focus')); await new Promise(r=>setTimeout(r,1500))")
+    check('picks up outside changes', run(d, "return colofon.P.chapters[1].body") == '# Twee\n\nVan buiten.\n')
+    # Exports through the native side
+    for inc, name in (([0, 1], 'all'), ([1], 'ch2')):
+        r = run(d, f"const g=await colofon.gather({inc}); return await window.__TAURI_INTERNALS__.invoke('export_pdf',{{html:colofon.printPage(g),path:'{W}/out/{name}.pdf'}})")
+        check('pdf ' + name, r == 'saved' and open(f'{W}/out/{name}.pdf', 'rb').read(4) == b'%PDF', r)
+        b = run(d, f"const g=await colofon.gather({inc}); const u=await colofon.odt(g); let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)")
+        open(f'{W}/out/{name}.odt', 'wb').write(base64.b64decode(b))
+    text = lambda f: subprocess.run(['pdftotext', f, '-'], capture_output=True, text=True).stdout
+    whole = []
+    for i in range(6):
+        run(d, f"const g=await colofon.gather([0,1]); return await window.__TAURI_INTERNALS__.invoke('export_pdf',{{html:colofon.printPage(g),path:'{W}/out/all.pdf'}})")
+        t = text(W + '/out/all.pdf'); whole.append(all(x in t for x in ('Étude', 'Een', 'Noot', 'Twee', 'Van buiten', 'Literatuurlijst', 'Maes')))
+    check('pdf is complete, every time', all(whole), whole)
+    r = run(d, f"const g=await colofon.gather([0,1]); return await window.__TAURI_INTERNALS__.invoke('export_pdf',{{html:colofon.printPage(g).replace('window.PagedPolyfill.preview()','Promise.reject(1)'),path:'{W}/out/x.pdf'}}).catch(e=>'refused: '+e)")
+    check('an unfinished pdf is refused', r.startswith('refused') and not os.path.exists(W + '/out/x.pdf'), r)
+    check('no leftovers', sorted(os.listdir(W + '/out')) == ['all.odt', 'all.pdf', 'ch2.odt', 'ch2.pdf'], os.listdir(W + '/out'))
+    # Sync, first computer
+    git = "colofon.setGit({repo:'me/thesis',branch:'main',api:'http://127.0.0.1:8100',auto:false,web:true,known:{}},'tok');"
+    run(d, git + "await colofon.sync()")
+    check('sync uploads', sorted(gfiles()) == ['01.md', '02 two.md', 'colofon.json', 'docs/index.html', 'images/p.png', 'zotero.bib'], sorted(gfiles()))
+    check('phone page', 'Van buiten' in cloud_text('docs/index.html') and 'noindex' in cloud_text('docs/index.html'))
+    # Second computer
+    os.makedirs(B + '/My thesis'); shutil.copy(A + '/colofon.json', B + '/My thesis/'); shutil.copy(A + '/01.md', B + '/My thesis/'); shutil.copy(A + '/02 two.md', B + '/My thesis/')
+    drv2, d2 = start(B + '/My thesis/colofon.json', W + '/homeB', 4600)
+    run(d2, git + "await colofon.sync()"); check('sync downloads images and sources', os.path.exists(B + '/My thesis/images/p.png') and os.path.exists(B + '/My thesis/zotero.bib'))
+    check('no web page in the folder', not os.path.exists(B + '/My thesis/docs'))
+    def edit(d, ch, body): run(d, f"const c=colofon.P.chapters[{ch}]; c.body={json.dumps(body)}; c.state=null; colofon.P.touch(c.name); await colofon.P.save()")
+    edit(d2, 1, '# Twee\n\nVan B.\n\nDrie.\n'); run(d2, "await colofon.sync()"); run(d, "await colofon.sync()")
+    check('change travels', open(A + '/02 two.md').read() == '# Twee\n\nVan B.\n\nDrie.\n' and run(d, "return colofon.P.chapters[1].body") == '# Twee\n\nVan B.\n\nDrie.\n')
+    edit(d, 1, '# Twee\n\nVan A.\n\nDrie.\n'); edit(d2, 1, '# Twee\n\nVan B.\n\nDrie en vier.\n'); run(d, "await colofon.sync()"); run(d2, "await colofon.sync()"); run(d, "await colofon.sync()")
+    check('different paragraphs merge', open(A + '/02 two.md').read() == open(B + '/My thesis/02 two.md').read() == '# Twee\n\nVan A.\n\nDrie en vier.\n', open(A + '/02 two.md').read())
+    edit(d, 1, '# Twee\n\nA versie\n'); edit(d2, 1, '# Twee\n\nB versie\n'); run(d, "await colofon.sync()"); run(d2, "await colofon.sync()")
+    copies = [f for f in os.listdir(B + '/My thesis') if 'other version' in f]
+    check('conflict keeps both', len(copies) == 1 and 'A versie' in open(B + '/My thesis/' + copies[0]).read() and 'B versie' in cloud_text('02 two.md') and copies[0] in gfiles(), copies)
+    # Versions
+    d.find_elements('css selector', '.ch > button:first-child')[1].click(); time.sleep(.5)
+    panel(d, 'Versions'); time.sleep(1)
+    rows = d.find_elements('css selector', '#panel .src'); check('versions listed', len(rows) >= 3, len(rows))
+    rows[-1].find_element('css selector', 'button').click(); time.sleep(1)
+    dl = d.find_element('css selector', 'dialog').text; check('compare', 'Bring back' in dl and d.find_elements('css selector', '.diff del') and d.find_elements('css selector', '.diff ins'), dl)
+    d.save_screenshot('/tmp/desk/versions.png')
+    d.find_element('xpath', "//dialog//button[.='Bring back that version']").click(); time.sleep(3)
+    check('restore', open(A + '/02 two.md').read() == '# Twee\n\nVan buiten.\n', open(A + '/02 two.md').read())
+    check('replaced text is kept', any('A versie' in G['blobs'][gfiles(c).get('02 two.md')].decode() or 'B versie' in G['blobs'][gfiles(c).get('02 two.md')].decode() for c in glog() if '02 two.md' in gfiles(c)))
+    panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync.png')
+    run(d, "colofon.setGit(null)"); panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync0.png')
+    d2.quit(); drv2.kill()
+    # Updating without an installer
+    up = json.load(open('Colofon.colofon-update'))
+    new = json.dumps({**up, 'version': '0.9.1', 'html': up['html'].replace('<title>Colofon</title>', '<title>Colofon updated</title>')})
+    title = lambda: run(d, "return document.title")
+    built = run(d, "return colofon.update.VERSION")
+    r = run(d, "try { colofon.update.readUpdate('{}') } catch (e) { return e.message }")
+    check('wrong files are refused', 'not a Colofon update' in r, r)
+    r = run(d, f"return colofon.update.install({{...colofon.update.readUpdate({json.dumps(new)}), shell: 99}}).then(() => 'took it', e => e.message)"); check('too new for this program', 'installer' in r, r)
+    d.execute_script(f"colofon.applyUpdate(() => colofon.update.install(colofon.update.readUpdate({json.dumps(new)})))"); time.sleep(4)
+    check('update from a file', title() == 'Colofon updated' and run(d, "return colofon.P.title") == 'Étude', title())
+    check('settings survive', run(d, "return localStorage.getItem('colofon.last')").endswith('colofon.json"'))
+    d.execute_script("location.reload()"); time.sleep(3); check('still updated after a restart', title() == 'Colofon updated')
+    # Through GitHub
+    G['release'] = {'tag_name': 'v0.9.2', 'body': 'New', 'assets': [{'name': 'Colofon.colofon-update', 'url': 'http://127.0.0.1:8100/asset'}]}
+    G['asset'] = json.dumps({**up, 'version': '0.9.2', 'html': up['html'].replace('<title>Colofon</title>', '<title>From GitHub</title>')}).encode()
+    run(d, "localStorage.setItem('colofon.updateApi', '\"http://127.0.0.1:8100\"'); localStorage.setItem('colofon.updateRepo', '\"me/colofon\"')")
+    d.execute_script("colofon.applyUpdate(async () => (await colofon.update.check('tok')).apply())"); time.sleep(4)
+    check('update from GitHub', title() == 'From GitHub', title())
+    # An update that does not start
+    bad = json.dumps({**up, 'version': '0.9.3', 'html': '<!doctype html><title>Broken</title><script>throw new Error(1)</script>'})
+    d.execute_script(f"colofon.applyUpdate(() => colofon.update.install(colofon.update.readUpdate({json.dumps(bad)})))"); time.sleep(3)
+    was = d.execute_script("return document.title"); time.sleep(12)
+    check('a broken update is undone by itself', was == 'Broken' and title() == 'Colofon' and run(d, "return colofon.update.VERSION") == built, (was, d.execute_script("return document.title")))
+    d.quit(); drv.kill()
+finally:
+    subprocess.run(['pkill', '-x', 'tauri-driver']); subprocess.run(['pkill', 'WebKitWebDriver'])
+print('FAILED: ' + ', '.join(fails) if fails else 'all good'); sys.exit(bool(fails))

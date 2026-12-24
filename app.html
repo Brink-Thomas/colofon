@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Colofon</title>
+<meta name="claude:search" content="Colofon, a writing app for long documents and theses. Type Markdown and see it as finished text at once, like Notion. Chapters are separate files in a list on the left, like in Zettlr. It has a daily word goal, focus mode and a wide green cursor. It has comments in the margin, CSS themes, citations, footnotes, a paged preview, and export to ODT and PDF.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/src/app.css">
+</head>
+<body>
+<div id="app">
+  <header id="top" role="toolbar" aria-label="Toolbar"></header>
+  <div id="body">
+    <nav id="nav" aria-label="Chapters"></nav>
+    <div id="scrim"></div>
+    <div id="work">
+      <main id="desk" tabindex="-1">
+        <div id="sheet"></div>
+        <textarea id="source" class="source" aria-label="Markdown source" spellcheck="false" hidden></textarea>
+        <div id="margin" aria-label="Comments"></div>
+      </main>
+      <footer id="foot"></footer>
+    </div>
+    <aside id="panel" hidden></aside>
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

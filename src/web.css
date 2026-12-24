@@ -1,0 +1,20 @@
+/* Reading on a screen: the viewer and exported web pages. */
+:root { color-scheme: light dark; --bg: #fff; --fg: #17171a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1b1b1f; --fg: #e6e6ea; } }
+body { margin: 0; background: var(--bg); }
+.doc { --doc-ink: var(--fg); max-width: 40em; margin: 0 auto; padding: 28px 20px 96px; }
+.doc p, .doc li { text-align: left; }
+.doc h1 { margin-top: 2.2em; }
+.doc :is(h1, h2, h3, h4, p, li) { scroll-margin-top: 64px; }
+.doc .titlepage { padding: 6vh 0 5vh; } .doc .titlepage .titles { margin: 1.2em 0 1.6em; }
+.doc .titlepage p:not(.title, .subtitle) { margin: 0 0 .2em; }
+.doc .toc a::after { content: none; }
+.doc .pagebreak { display: none; }
+.doc table { display: block; overflow-x: auto; width: max-content; max-width: 100%; }
+.doc .notes { margin-top: 3em; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-size: .9em; }
+.doc .fnref { line-height: 0; } .doc .fnref a { padding: 0 .15em; color: #1f3fd1; font-weight: 600; }
+.doc mark.comment { background: #ffe27a; color: #17171a; cursor: pointer; }
+.doc figure img { background: #fff; }
+@media (max-width: 600px) { .doc { font-size: 12.5pt; } .doc h1 { font-size: 1.6em; } .doc .titlepage .title { font-size: 1.9em; } }
+@media (prefers-color-scheme: dark) { .doc .fnref a { color: #9db0ff; } }
+@media print { body { background: none; } }

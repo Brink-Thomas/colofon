@@ -1,0 +1,53 @@
+/* Structure shared by the editor, the viewer and both exports. Themes build on these variables. */
+.doc {
+  --font-body: 'Libertinus Serif', 'Times New Roman', serif;
+  --font-head: var(--font-body);
+  --font-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
+  --size: 11.5pt;
+  --leading: 1.5;
+  --accent: #1f3fd1;
+  color: var(--doc-ink, #111);
+  font-family: var(--font-body);
+  font-size: var(--size);
+  line-height: var(--leading);
+  overflow-wrap: break-word;
+}
+.doc p { margin: 0 0 .75em; orphans: 2; widows: 2; }
+.doc h1, .doc h2, .doc h3, .doc h4, .doc h5, .doc h6 { font-family: var(--font-head); font-weight: 700; line-height: 1.2; margin: 1.6em 0 .5em; break-after: avoid; hyphens: none; text-align: left; text-wrap: balance; }
+.doc h1 { font-size: 1.9em; } .doc h2 { font-size: 1.4em; } .doc h3 { font-size: 1.15em; }
+.doc h4, .doc h5, .doc h6 { font-size: 1em; }
+.doc .secnum { margin-right: .45em; font-variant-numeric: lining-nums; }
+.doc a { color: inherit; text-decoration: underline; text-decoration-thickness: .06em; text-underline-offset: .15em; }
+.doc cite { font-style: normal; } .doc cite a, .doc .toc a, .doc .fnref a { text-decoration: none; }
+.doc .missing { color: #c2182b; }
+.doc ul, .doc ol { margin: 0 0 .75em; padding-left: 1.6em; }
+.doc li > p { margin-bottom: .2em; } .doc li > ul, .doc li > ol { margin-bottom: 0; }
+.doc ul.tasks, .doc ul[data-type=taskList] { list-style: none; padding-left: 0; }
+.doc li.task > input { margin: 0 .5em 0 0; vertical-align: baseline; }
+.doc blockquote { margin: 1em 0 1em 1.6em; padding: 0; }
+.doc code { font-family: var(--font-mono); font-size: .86em; }
+.doc pre { font-family: var(--font-mono); font-size: .82em; line-height: 1.45; margin: 1em 0; padding: .8em 1em; background: color-mix(in srgb, currentColor 6%, transparent); white-space: pre-wrap; break-inside: avoid; text-align: left; hyphens: none; }
+.doc pre code { font-size: 1em; }
+.doc hr { border: 0; border-top: .5pt solid currentColor; margin: 1.6em auto; width: 30%; }
+.doc img { max-width: 100%; }
+.doc figure { margin: 1.4em 0; text-align: center; break-inside: avoid; }
+.doc figure img { display: block; margin: 0 auto; }
+.doc figcaption, .doc .table-caption { font-size: .9em; line-height: 1.35; text-align: center; text-indent: 0; hyphens: none; }
+.doc figcaption { margin-top: .6em; } .doc .table-caption { margin: 1.4em 0 .5em; break-after: avoid; }
+.doc .label { font-weight: 700; }
+.doc table { border-collapse: collapse; margin: .4em auto 1.4em; font-size: .92em; line-height: 1.35; border-top: 1pt solid currentColor; border-bottom: 1pt solid currentColor; break-inside: avoid; hyphens: none; }
+.doc th, .doc td { padding: .32em .8em; text-align: left; vertical-align: top; }
+.doc th { border-bottom: .5pt solid currentColor; font-weight: 700; }
+.doc td p, .doc th p { margin: 0; text-align: inherit; text-indent: 0; }
+.doc math { font-family: 'Libertinus Math', 'Cambria Math', 'STIX Two Math', math; font-size: 1em; }
+.doc .math-block { margin: 1em 0; text-align: center; overflow-x: auto; overflow-y: hidden; break-inside: avoid; }
+.doc mark.comment { background: #ffe27a; color: inherit; }
+.doc .ref { padding-left: 2.4em; text-indent: -2.4em; text-align: left; hyphens: none; overflow-wrap: anywhere; }
+.doc .refnum { display: inline-block; min-width: 2.4em; text-indent: 0; }
+.doc .toc p { margin: 0; display: flex; text-indent: 0; text-align: left; } .doc .toc a { display: flex; flex: 1; }
+.doc .toc .secnum { flex: none; min-width: 1.6em; margin: 0; } .doc .toc-2 { padding-left: 1.6em; } .doc .toc-3 { padding-left: 3.8em; }
+.doc .toc .toc-2 .secnum { min-width: 2.2em; } .doc .toc .toc-3 .secnum { min-width: 3em; }
+.doc .toc .toc-1 { margin-top: .5em; } .doc .lof .toc-1, .doc .lot .toc-1 { margin-top: .15em; }
+.doc .titlepage p { text-indent: 0; text-align: inherit; hyphens: none; }
+.doc .titlepage .title { font-family: var(--font-head); font-size: 2.3em; line-height: 1.12; font-weight: 700; margin: 0 0 .3em; text-wrap: balance; }
+.doc .titlepage .subtitle { font-size: 1.3em; line-height: 1.3; }

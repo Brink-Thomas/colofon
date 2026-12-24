@@ -1,0 +1,478 @@
+/* ==========================================================================
+   COLOFON STYLE TEMPLATE
+
+   Everything you can change, with the values of the Thesis theme filled in.
+   Loaded as it is, it looks exactly like that theme. Change what you like.
+
+   How to read it
+     property: value;        in use now
+     same, but as a comment  an idea: remove the comment marks around it to switch it on
+     "Recipe" blocks         larger ideas: remove the marks around the block
+
+   How to use it
+     In Colofon: Style, "Load the full template".
+     Or save it as style.css in your project folder.
+     Every rule starts with .doc, except @page. Delete what you don't need.
+
+   Units
+     pt      type sizes (1 pt = 0.35 mm)
+     mm, cm  paper and margins
+     em      relative to the text size: 2em is twice as large
+
+   ODT export takes over the parts marked [ODT]. PDF takes over everything.
+   ========================================================================== */
+
+
+/* 1. BASICS [ODT]  Start here: these few lines change the whole document.
+   ========================================================================== */
+.doc {
+  /* Font of the text. The first one that is installed is used.
+     Built in: 'Libertinus Serif' and 'Source Sans 3'. Any font on your computer works too,
+     such as 'Times New Roman', Georgia, Garamond, Cambria, Arial, Calibri or Verdana. */
+  --font-body: 'Libertinus Serif', 'Times New Roman', serif;
+
+  /* Font of the headings and the title. var(--font-body) means: the same as the text. */
+  --font-head: var(--font-body);
+
+  /* Font of code */
+  --font-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
+
+  /* Text size. Theses usually use 11pt or 12pt. */
+  --size: 11.5pt;
+
+  /* Line spacing. 1 is tight, 1.5 is common, 2 is double. */
+  --leading: 1.5;
+
+  /* A color to use elsewhere, as var(--accent) */
+  --accent: #1f3fd1;
+
+  /* Text color. Keep --doc-ink in it, or dark mode becomes hard to read. */
+  color: var(--doc-ink, #111);
+
+  /* font-variant-numeric: oldstyle-nums; */
+  /* letter-spacing: .01em; */
+  /* font-weight: 500; */
+}
+
+
+/* 2. PARAGRAPHS [ODT]
+   ========================================================================== */
+.doc p {
+  margin: 0 0 .75em;        /* top, sides, bottom: the white space between paragraphs */
+  text-align: justify;      /* justify, left, right or center */
+  hyphens: auto;            /* auto or none. Follows the language set under Document */
+  orphans: 2;               /* at least this many lines at the foot of a page */
+  widows: 2;                /* at least this many lines at the top of a page */
+  /* text-indent: 1em; */
+}
+
+.doc strong { font-weight: 700; }
+.doc em { font-style: italic; }
+.doc s { text-decoration: line-through; }
+
+
+/* 3. HEADINGS [ODT]
+   ========================================================================== */
+
+/* All levels */
+.doc h1, .doc h2, .doc h3, .doc h4, .doc h5, .doc h6 {
+  font-family: var(--font-head);
+  font-weight: 700;         /* 400 is normal, 700 is bold */
+  line-height: 1.2;
+  margin: 1.6em 0 .5em;     /* space above, sides, space below */
+  text-align: left;
+  hyphens: none;
+  break-after: avoid;       /* never leave a heading alone at the foot of a page */
+  /* color: var(--accent); */
+  /* font-style: italic; */
+  /* text-transform: uppercase; */
+  /* letter-spacing: .04em; */
+}
+
+/* Each level. # is h1 (a chapter), ## is h2, and so on. */
+.doc h1 { font-size: 1.9em; }
+.doc h2 { font-size: 1.4em; }
+.doc h3 { font-size: 1.15em; }
+.doc h4 { font-size: 1em; }
+.doc h5 { font-size: 1em; }
+.doc h6 { font-size: 1em; }
+
+/* The number in front of a heading (PDF only). Switch numbering on or off under Document. */
+.doc .secnum {
+  margin-right: .45em;      /* space between number and heading */
+  /* color: var(--accent); */
+  /* font-weight: 400; */
+}
+
+/* Headings without a number, made with {-} */
+.doc .unnumbered {
+  /* font-style: italic; */
+}
+
+
+/* 4. LINKS AND CITATIONS [ODT: links]
+   ========================================================================== */
+.doc a {
+  color: inherit;           /* inherit is the text color; try var(--accent) */
+  text-decoration: underline;
+  text-decoration-thickness: .06em;
+  text-underline-offset: .15em;
+}
+
+/* Citations in the text, such as [1] or (Name, 2020) */
+.doc cite a {
+  text-decoration: none;
+  /* color: var(--accent); */
+}
+
+/* A citation whose source is missing */
+.doc .missing { color: #c2182b; }
+
+
+/* 5. LISTS [ODT: text only]
+   ========================================================================== */
+.doc ul, .doc ol {
+  margin: 0 0 .75em;
+  padding-left: 1.6em;      /* how far the list is indented */
+}
+.doc li { text-align: justify; hyphens: auto; }
+.doc li > p { margin-bottom: .2em; }   /* space between items */
+
+.doc ul { list-style-type: disc; }     /* disc, circle, square, or '– ' */
+.doc ol { list-style-type: decimal; }  /* decimal, lower-alpha, lower-roman, upper-roman */
+.doc ul ul { list-style-type: circle; }
+
+.doc li::marker {
+  /* color: var(--accent); */
+  /* font-weight: 700; */
+}
+
+/* Task lists. In the editor this is ul[data-type=taskList]. */
+.doc ul.tasks, .doc ul[data-type=taskList] { list-style: none; padding-left: 0; }
+
+
+/* 6. QUOTES, CODE AND DIVIDERS [ODT: quotes and code]
+   ========================================================================== */
+.doc blockquote {
+  margin: 1em 0 1em 1.6em;  /* top, right, bottom, left */
+  padding: 0;
+  font-size: .95em;
+  /* font-style: italic; */
+  /* border-left: 2pt solid var(--accent); */
+}
+
+/* Code inside a sentence */
+.doc code {
+  font-family: var(--font-mono);
+  font-size: .86em;
+  /* background: #f0f0f0; */
+}
+
+/* A block of code */
+.doc pre {
+  font-family: var(--font-mono);
+  font-size: .82em;
+  line-height: 1.45;
+  margin: 1em 0;
+  padding: .8em 1em;
+  background: color-mix(in srgb, currentColor 6%, transparent);   /* a light tint of the text color */
+  break-inside: avoid;      /* keep it on one page */
+  /* border: .5pt solid currentColor; */
+  /* border-radius: 3pt; */
+}
+.doc pre code { font-size: 1em; background: none; }
+
+/* The line made with --- */
+.doc hr {
+  border: 0;
+  border-top: .5pt solid currentColor;
+  width: 30%;
+  margin: 1.6em auto;
+}
+
+
+/* 7. FIGURES AND CAPTIONS [ODT: captions]
+   Set the width of one figure with its handle, or as {width=60%} in the Markdown.
+   ========================================================================== */
+.doc figure {
+  margin: 1.4em 0;
+  text-align: center;
+  break-inside: avoid;      /* keep image and caption together */
+}
+.doc figure img {
+  max-width: 100%;
+  margin: 0 auto;           /* centered; use 0 for left */
+  /* border: .5pt solid #999; */
+}
+
+/* Captions of figures and tables */
+.doc figcaption, .doc .table-caption {
+  font-size: .9em;
+  line-height: 1.35;
+  text-align: center;
+  hyphens: none;
+  /* font-style: italic; */
+}
+.doc figcaption { margin-top: .6em; }            /* space between image and caption */
+.doc .table-caption { margin: 1.4em 0 .5em; }    /* space around the caption above a table */
+
+/* "Figure 1." and "Table 1." (PDF only) */
+.doc .label {
+  font-weight: 700;
+  /* color: var(--accent); */
+}
+
+
+/* 8. TABLES [ODT: text only]
+   ========================================================================== */
+.doc table {
+  margin: .4em auto 1.4em;  /* auto centers the table */
+  font-size: .92em;
+  line-height: 1.35;
+  border-collapse: collapse;
+  border-top: 1pt solid currentColor;
+  border-bottom: 1pt solid currentColor;
+  break-inside: avoid;      /* use auto to let long tables continue on the next page */
+  /* width: 100%; */
+}
+.doc th, .doc td {
+  padding: .32em .8em;      /* white space inside the cells */
+  vertical-align: top;
+  /* border: .5pt solid currentColor; */
+}
+
+/* The top row */
+.doc th {
+  font-weight: 700;
+  border-bottom: .5pt solid currentColor;
+  /* background: #eef1f8; */
+}
+
+/* Every second row */
+.doc tr:nth-child(even) td {
+  /* background: #f6f6f6; */
+}
+
+
+/* 9. EQUATIONS
+   ========================================================================== */
+.doc math {
+  font-family: 'Libertinus Math', 'Cambria Math', 'STIX Two Math', math;
+  font-size: 1em;
+}
+.doc .math-block {
+  margin: 1em 0;
+  text-align: center;       /* or left */
+  break-inside: avoid;
+}
+
+
+/* 10. FOOTNOTES (PDF)
+   ========================================================================== */
+.doc .footnote {
+  font-size: .82em;
+  line-height: 1.35;
+  text-align: left;
+  /* color: #444; */
+}
+
+/* The number in the text */
+.doc ::footnote-call {
+  font-size: .7em;
+  vertical-align: super;
+  line-height: 0;
+  /* color: var(--accent); */
+}
+
+/* The number in front of the note */
+.doc ::footnote-marker {
+  font-weight: 400;
+}
+
+
+/* 11. TABLE OF CONTENTS, LISTS OF FIGURES AND TABLES [ODT: font, size, spacing]
+   Choose the number of levels under Document.
+   ========================================================================== */
+
+/* The heading above these lists */
+.doc .listhead {
+  /* text-align: center; */
+}
+
+/* Level 1: chapters */
+.doc .toc .toc-1 {
+  margin-top: .5em;
+  /* font-weight: 700; */
+}
+/* Level 2 and 3: how far they are indented */
+.doc .toc-2 { padding-left: 1.6em; }
+.doc .toc-3 { padding-left: 3.8em; }
+
+/* Room for the numbers, per level */
+.doc .toc .secnum { min-width: 1.6em; margin: 0; }
+.doc .toc .toc-2 .secnum { min-width: 2.2em; }
+.doc .toc .toc-3 .secnum { min-width: 3em; }
+
+/* Lists of figures and tables */
+.doc .lof .toc-1, .doc .lot .toc-1 { margin-top: .15em; }
+
+/* The page numbers on the right (PDF) */
+.doc .toc a::after {
+  padding-left: 1em;
+  /* font-weight: 400; */
+}
+
+
+/* 12. REFERENCES [ODT]
+   Choose IEEE or APA under Document.
+   ========================================================================== */
+.doc .ref {
+  padding-left: 2.4em;      /* the text hangs this far to the right... */
+  text-indent: -2.4em;      /* ...and the first line starts this far back. Keep the two equal */
+  text-align: left;
+  /* font-size: .92em; */
+  /* margin-bottom: .4em; */
+}
+.doc .refnum { min-width: 2.4em; }     /* room for [1]. Keep equal to the two values above */
+
+
+/* 13. TITLE PAGE [ODT: title, subtitle and other lines]
+   Fill in the texts under Document. Empty ones are left out.
+   ========================================================================== */
+.doc .titlepage .title {
+  font-family: var(--font-head);
+  font-size: 2.3em;
+  line-height: 1.12;
+  font-weight: 700;
+  margin: 0 0 .3em;
+  /* color: var(--accent); */
+  /* text-transform: uppercase; */
+}
+.doc .titlepage .subtitle {
+  font-size: 1.3em;
+  line-height: 1.3;
+  /* font-style: italic; */
+}
+.doc .titlepage .institution { /* font-weight: 700; */ }
+.doc .titlepage .faculty     { /* font-size: .9em; */ }
+.doc .titlepage .author      { /* font-weight: 700; */ }
+.doc .titlepage .supervisor  { /* font-size: .9em; */ }
+.doc .titlepage .degree      { /* font-style: italic; */ }
+.doc .titlepage .date        { /* font-size: .9em; */ }
+
+
+/* 14. PAPER [ODT]
+   ========================================================================== */
+@page {
+  size: A4;                 /* A4, A5, B5, letter, or a width and height such as 170mm 240mm */
+
+  /* Margins: top, right, bottom, left. The left one is wider here, for binding.
+     This line wins over "Page margins" in the Style panel. */
+  margin: 27mm 25mm 30mm 30mm;
+
+  /* Text at the edges of the page. There are three places above and three below:
+       @top-left     @top-center     @top-right
+       @bottom-left  @bottom-center  @bottom-right
+     content can be
+       counter(page)            the page number
+       counter(pages)           the number of pages
+       string(chapter)          the title of the current chapter
+       "Your own text"          anything, between straight quotation marks
+     and you can combine them: "Page " counter(page) " of " counter(pages) */
+  @bottom-center { content: counter(page); font: 10pt 'Libertinus Serif', serif; }
+  @top-right { content: string(chapter); font: italic 9.5pt 'Libertinus Serif', serif; }
+}
+
+/* The first page, which is the title page: no number, no chapter title */
+@page :first {
+  @bottom-center { content: none; }
+  @top-right { content: none; }
+}
+
+
+/* 15. ONLY ON PAPER (PDF)
+   What stands here does not show while you write.
+   ========================================================================== */
+@media print {
+
+  /* Chapters [ODT: new page] */
+  .doc h1 {
+    break-before: page;     /* start on a new page. Remove this line to run on */
+    margin-top: 0;
+    padding-top: 18mm;      /* white space above the chapter title */
+    margin-bottom: 1em;
+    string-set: chapter content(text);   /* gives string(chapter) its text. Keep this line */
+  }
+
+  /* Title page */
+  .doc .titlepage {
+    break-after: page;      /* the text starts on the next page */
+    height: 235mm;          /* paper height minus the margins above and below, and a little less */
+    display: flex;
+    flex-direction: column;
+    text-align: center;     /* or left */
+  }
+  .doc .titlepage .titles { margin: 55mm 0 20mm; }   /* space above and below the title */
+  .doc .titlepage .degree { margin-top: 12mm; }
+  .doc .titlepage .date { margin-top: auto; }        /* auto pushes the date to the foot of the page */
+}
+
+
+/* 16. COMMENTS ON SCREEN
+   They never appear in the PDF.
+   ========================================================================== */
+.doc mark.comment {
+  /* text-decoration: underline wavy; */
+}
+
+
+/* RECIPES
+   Remove the first and last line of a block to use it. They stand at the end,
+   so they win over everything above.
+   ========================================================================== */
+
+/* Recipe: classic paragraphs, with an indent and no white space between them
+.doc p { margin: 0; text-indent: 1.2em; }
+.doc :is(h1, h2, h3, h4, figure, table, blockquote, .math-block) + p { text-indent: 0; }
+.doc :is(.titlepage, .toc, blockquote, li) p { text-indent: 0; }
+*/
+
+/* Recipe: sans-serif headings with a serif text
+.doc { --font-head: 'Source Sans 3', Arial, sans-serif; }
+*/
+
+/* Recipe: colored headings with a line under each chapter title
+.doc { --accent: #0c5a7a; }
+.doc h1, .doc h2, .doc h3 { color: var(--accent); }
+.doc h1 { border-bottom: 1.5pt solid var(--accent); padding-bottom: 3mm; }
+*/
+
+/* Recipe: printing on both sides, with mirrored margins and page numbers on the outside
+@page :left { margin: 27mm 30mm 30mm 25mm; @bottom-center { content: none; } @bottom-left { content: counter(page); font: 10pt 'Libertinus Serif', serif; } }
+@page :right { margin: 27mm 25mm 30mm 30mm; @bottom-center { content: none; } @bottom-right { content: counter(page); font: 10pt 'Libertinus Serif', serif; } }
+@page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+*/
+
+/* Recipe: "Page 3 of 60" and your name at the foot
+@page {
+  @bottom-center { content: none; }
+  @bottom-left { content: "Your Name"; font: 9pt 'Libertinus Serif', serif; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 9pt 'Libertinus Serif', serif; }
+}
+@page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+*/
+
+/* Recipe: tables with lines around every cell and a shaded top row
+.doc th, .doc td { border: .5pt solid currentColor; }
+.doc th { background: #eef1f8; }
+*/
+
+/* Recipe: chapters follow each other without a new page
+@media print { .doc h1 { break-before: auto; padding-top: 0; margin-top: 2em; } .doc .listhead { break-before: page; } }
+*/
+
+/* Recipe: compact, to save paper while proofreading
+.doc { --size: 10pt; --leading: 1.3; }
+@page { margin: 18mm; }
+@media print { .doc h1 { padding-top: 0; } }
+*/

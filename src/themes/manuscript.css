@@ -1,0 +1,24 @@
+/* Manuscript: Times, wide line spacing and margins, first-line indents. For supervisors who write in the margin. */
+.doc {
+  --font-body: 'Times New Roman', 'Liberation Serif', 'Libertinus Serif', serif;
+  --size: 12pt;
+  --leading: 1.9;
+}
+.doc h1, .doc h2, .doc h3 { font-size: 1em; }
+.doc h1 { text-align: center; } .doc h3 { font-style: italic; }
+.doc p { margin: 0; text-indent: 1.27cm; }
+.doc li p, .doc .titlepage p, .doc .toc p, .doc blockquote p { text-indent: 0; }
+.doc blockquote { margin-left: 1.27cm; }
+.doc .ref { padding-left: 1.27cm; text-indent: -1.27cm; }
+
+@page {
+  size: A4;
+  margin: 25.4mm;
+  @top-right { content: counter(page); font: 12pt 'Times New Roman', 'Liberation Serif', serif; }
+}
+@media print {
+  .doc .titlepage { break-after: page; padding-top: 70mm; text-align: center; }
+  .doc .titlepage .title { font-size: 1em; }
+  .doc .titlepage .subtitle { font-size: 1em; }
+  .doc .listhead, .doc .references > h1 { break-before: page; }
+}

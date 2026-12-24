@@ -1,0 +1,10 @@
+/* Only for paginated output. */
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; }
+.doc .pagebreak { break-after: page; }
+.doc .footnote { float: footnote; font-size: .82em; line-height: 1.35; text-align: left; text-indent: 0; font-weight: 400; font-style: normal; hyphens: auto; }
+.doc ::footnote-call { font-size: .7em; line-height: 0; vertical-align: super; font-variant-numeric: lining-nums; }
+.doc ::footnote-marker { font-weight: 400; }
+.doc .toc a::after { content: target-counter(attr(href), page); margin-left: auto; padding-left: 1em; font-variant-numeric: tabular-nums; }
+.doc .keep { break-inside: avoid; }
+.doc .keep-next { break-after: avoid; }

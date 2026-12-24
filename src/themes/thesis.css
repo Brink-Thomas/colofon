@@ -1,0 +1,27 @@
+/* Thesis: justified serif, chapters on a new page, page numbers at the foot. */
+.doc {
+  --font-body: 'Libertinus Serif', 'Times New Roman', serif;
+  --size: 11.5pt;
+  --leading: 1.5;
+}
+.doc p, .doc li { text-align: justify; hyphens: auto; }
+.doc blockquote { font-size: .95em; }
+
+/* Printed pages */
+@page {
+  size: A4;
+  margin: 27mm 25mm 30mm 30mm;
+  @bottom-center { content: counter(page); font: 10pt 'Libertinus Serif', serif; }
+  @top-right { content: string(chapter); font: italic 9.5pt 'Libertinus Serif', serif; }
+}
+@page :first {
+  @bottom-center { content: none; }
+  @top-right { content: none; }
+}
+@media print {
+  .doc h1 { break-before: page; margin-top: 0; padding-top: 18mm; margin-bottom: 1em; string-set: chapter content(text); }
+  .doc .titlepage { break-after: page; height: 235mm; display: flex; flex-direction: column; text-align: center; }
+  .doc .titlepage .titles { margin: 55mm 0 20mm; }
+  .doc .titlepage .date { margin-top: auto; }
+  .doc .titlepage .degree { margin-top: 12mm; }
+}

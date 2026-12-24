@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Colofon</title>
+<style>html{background:#fff}@media(prefers-color-scheme:dark){html{background:#1d2422}}</style></head>
+<body><script>
+// Starts the newest interface: an installed update, or else the one built into the program.
+(async () => {
+  let html = null
+  try { html = await window.__TAURI_INTERNALS__.invoke('ui_load', { builtin: '__VERSION__' }) } catch (e) { console.error(e) }
+  // An update that shows no sign of life is dropped: the program then starts its built-in interface.
+  if (html) setTimeout(() => { if (!window.colofonReady) location.reload() }, 10000)
+  html ??= await (await fetch('app.html')).text()
+  document.open()
+  document.write(html)
+  document.close()
+})()
+</script></body></html>

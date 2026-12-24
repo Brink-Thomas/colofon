@@ -1,0 +1,128 @@
+# Drives the built app in Chromium: python3 tests/ui/ui.py
+import asyncio, base64, os, sys
+from playwright.async_api import async_playwright
+OUT = os.environ.get('OUT', '/tmp/ui'); os.makedirs(OUT, exist_ok=True)
+URL = 'file://' + os.path.abspath('dist/app.html') + '#test'
+fails = []
+def check(name, ok, info=''):
+    print('ok  ' if ok else 'FAIL', name, '' if ok else info)
+    if not ok: fails.append(name)
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        cx = await b.new_context(viewport={'width': 1360, 'height': 860}, accept_downloads=True)
+        pg = await cx.new_page()
+        pg.on('pageerror', lambda e: (print('PAGEERROR', str(e)[:500]), fails.append('pageerror')))
+        await pg.goto(URL); await pg.wait_for_selector('.ProseMirror')
+        md = lambda: pg.evaluate("colofon.editor.markdown()")
+        k = pg.keyboard
+        async def fresh():
+            await pg.click('#top >> text=File'); await pg.click('text=New single file')
+            await pg.wait_for_timeout(200); await pg.click('.ProseMirror')
+        async def panel(name):
+            if not await pg.is_visible('#panel'): await pg.click('#top [aria-label="Side panel"]')
+            await pg.click(f'#panel .tabs >> text={name}'); await pg.wait_for_timeout(80)
+        async def slash(q):
+            await k.type('/' + q); await pg.wait_for_timeout(80); await k.press('Enter'); await pg.wait_for_timeout(80)
+
+        await fresh()
+        await k.type('# Title\n**bold** and *it* and `code` $x^2$ and [@a, p. 2]^[hey] done\n- one\ntwo\n\n> q\n\n\n')
+        t = await md(); check('markdown shortcuts', t == '# Title\n\n**bold** and *it* and `code` $x^2$ and [@a, p. 2][^1] done\n\n- one\n- two\n\n> q\n\n[^1]: hey\n', repr(t))
+        await fresh(); await slash('footn'); await k.type('see [@x] *y*'); await k.press('Enter'); await k.type(' after')
+        t = await md(); check('slash footnote', t == '[^1] after\n\n[^1]: see [@x] *y*\n', repr(t))
+        await fresh(); await slash('equa'); await k.type('a=b'); await k.press('Control+Enter'); await pg.wait_for_timeout(100)
+        t = await md(); check('slash equation', '$$\na=b\n$$' in t, repr(t))
+        await fresh(); await slash('table'); await pg.wait_for_timeout(100)
+        t = await md(); check('slash table', ': Caption' in t and '| --- | --- | --- |' in t, repr(t))
+        await fresh(); await slash('table of'); t = await md(); check('slash toc', '[TOC]' in t, repr(t))
+        await fresh(); await slash('unnum'); await k.type('Preface'); t = await md(); check('unnumbered', t == '# Preface {-}\n', repr(t))
+        await fresh(); await k.type('para one\npara two\npara three'); await pg.wait_for_timeout(700); await k.press('Alt+ArrowUp'); await k.type('!')
+        t = await md(); check('move block', t == 'para one\n\npara three!\n\npara two\n', repr(t))
+        await k.press('Control+z'); t = await md(); check('undo', t == 'para one\n\npara two\n\npara three\n', repr(t))
+        # paste markdown
+        await fresh()
+        await pg.evaluate("""() => { const d = new DataTransfer(); d.setData('text/plain', '## Pasted\\n\\n- a\\n- **b**\\n'); document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', {clipboardData: d, bubbles: true, cancelable: true})) }""")
+        t = await md(); check('paste markdown', '## Pasted\n\n- a\n- **b**' in t, repr(t))
+        # comments
+        await fresh(); await k.type('Alpha beta gamma'); await k.press('Control+Shift+ArrowLeft'); await pg.wait_for_timeout(100)
+        check('selection bar', await pg.is_visible('.bar'))
+        await pg.screenshot(path=OUT + '/bar.png')
+        await k.press('Control+Alt+m'); await pg.wait_for_timeout(100)
+        await pg.fill('.card .name', 'Ann'); await pg.fill('.card textarea', 'why (this): <<} ?'); await k.press('Enter'); await pg.wait_for_timeout(100)
+        t = await md(); check('comment', t.startswith('Alpha beta {==gamma==}{>>Ann (20') and t.endswith('): why (this): << } ?<<}\n'), repr(t))
+        await pg.fill('.card textarea', 'reply'); await k.press('Enter'); await pg.wait_for_timeout(100)
+        t = await md(); check('reply', t.count('{>>Ann') == 2, repr(t))
+        await pg.screenshot(path=OUT + '/comment.png')
+        await pg.click('text=Resolve'); t = await md(); check('resolve', t == 'Alpha beta gamma\n', repr(t))
+        # source mode
+        await k.press('Control+/'); await pg.fill('#source', '# S\n\ntext'); await k.press('Control+/'); await pg.wait_for_timeout(100)
+        t = await md(); check('source mode', t == '# S\n\ntext\n', repr(t))
+        # draft survives a reload
+        await pg.wait_for_timeout(1500); await pg.reload(); await pg.wait_for_selector('.ProseMirror'); await pg.wait_for_timeout(300)
+        t = await md(); check('draft kept', t == '# S\n\ntext\n', repr(t))
+        # split, sources, citing
+        await pg.evaluate("localStorage.clear(); colofon.P.pristine=true"); await fresh()
+        await k.press('Control+/'); await pg.fill('#source', '# One\n\na[^n]\n\n# Two {-}\n\nb\n\n[^n]: note\n'); await k.press('Control+/')
+        await pg.click('text=Split into chapters'); await pg.wait_for_timeout(300)
+        r = await pg.evaluate("colofon.P.chapters.map(c=>c.name+'|'+c.body)"); check('split', r == ['00-one.md|# One\n\na[^1]\n\n[^1]: note\n', '01-two.md|# Two {-}\n\nb\n'], r)
+        await panel('Sources'); await pg.fill('textarea[aria-label=BibTeX]', '@book{eco, title={How to write a thesis}, author={Eco, Umberto}, year=2015, publisher={MIT Press}}'); await pg.click('text=Add BibTeX')
+        await pg.wait_for_timeout(200); await pg.click('.ProseMirror p'); await k.press('End'); await k.type(' x [@ec'); await pg.wait_for_timeout(150)
+        await pg.screenshot(path=OUT + '/cite.png'); await k.press('Enter'); await pg.wait_for_timeout(700)
+        t = await md(); check('cite menu', '[@eco]' in t, repr(t)); check('cite shown', '[1]' in await pg.inner_text('.ProseMirror'))
+        await pg.click('.ch >> nth=1 >> button >> nth=0'); await pg.wait_for_timeout(300); check('switch chapter', (await md()).startswith('# Two'))
+        await pg.click('.ch >> nth=0 >> button >> nth=0'); await pg.wait_for_timeout(300); check('switch back keeps edits', '[@eco]' in await md())
+        # drag a block with its handle
+        await pg.evaluate("colofon.P.pristine=true"); await fresh(); await k.type('first\nsecond\nthird'); await pg.hover('.ProseMirror p >> nth=0'); await pg.wait_for_timeout(100)
+        check('handle visible', await pg.is_visible('.handle'))
+        await pg.drag_and_drop('.handle', '.ProseMirror p >> nth=2', target_position={'x': 30, 'y': 20}); await pg.wait_for_timeout(200)
+        t = await md(); check('drag block', t == 'second\n\nthird\n\nfirst\n', repr(t))
+        await pg.hover('.ProseMirror p >> nth=0'); await pg.click('.handle'); await pg.screenshot(path=OUT + '/handle.png'); await pg.click('.menu >> text=Heading 2'); t = await md(); check('turn into', t.startswith('## second'), repr(t))
+        # style
+        await panel('Style'); await pg.wait_for_timeout(100)
+        await pg.select_option('label:has-text("Text size") select', '13pt'); await pg.select_option('label:has-text("Page margins") select', '20mm')
+        css = await pg.evaluate("colofon.P.css"); check('style controls', css == '@page { margin: 20mm; }\n.doc {\n  --size: 13pt;\n}\n', repr(css))
+        fs = await pg.evaluate("getComputedStyle(document.querySelector('.ProseMirror p')).fontSize"); check('size applied', fs.startswith('17.3'), fs)
+        await pg.screenshot(path=OUT + '/style.png')
+        # the cursor
+        caret = lambda: pg.evaluate("(()=>{const c=document.querySelector('.caret'),r=c.getBoundingClientRect(),s=getSelection().getRangeAt(0).getBoundingClientRect();return {hidden:c.hidden,w:r.width,x:r.left,y:r.top,h:r.height,bg:getComputedStyle(c).backgroundColor,native:getComputedStyle(document.querySelector('.ProseMirror')).caretColor,sx:s.left,sy:s.top,sh:s.height}})()")
+        await pg.evaluate("colofon.P.pristine=true"); await fresh(); await k.type('Hello there'); await pg.wait_for_timeout(200); c = await caret()
+        check('own cursor', not c['hidden'] and c['w'] == 2 and c['bg'] == 'rgb(12, 122, 85)' and c['native'] == 'rgba(0, 0, 0, 0)' and abs(c['x'] - c['sx']) < 3 and abs(c['y'] - c['sy']) < 6, c)
+        await k.press('Home'); await pg.wait_for_timeout(200); c2 = await caret(); check('cursor follows', c2['x'] < c['x'] - 50, (c, c2))
+        await k.press('Shift+End'); await pg.wait_for_timeout(100); check('no cursor while selecting', (await caret())['hidden'])
+        await k.press('End'); await k.type(' word' * 60); await k.press('ArrowUp'); await pg.wait_for_timeout(150); await k.press('End'); await pg.wait_for_timeout(200); c = await caret(); await k.press('Home'); await pg.wait_for_timeout(200); c2 = await caret()
+        check('cursor at the end of a wrapped line', c['x'] > c2['x'] + 300 and abs(c['y'] - c2['y']) < 3, (c, c2))
+        # find and replace
+        await fresh(); await k.type('one cat\ntwo cats\nCAT'); await k.press('Control+f'); await pg.fill('#find', 'cat'); await pg.wait_for_timeout(300)
+        check('find marks all', await pg.locator('.ProseMirror .hit').count() == 3 and await pg.locator('#nav .res').count() == 3)
+        await pg.press('#find', 'Enter'); await pg.fill('[aria-label="Replace with"]', 'dog'); await pg.click('.rep >> text=Replace'); await pg.screenshot(path=OUT + '/find.png'); t = await md(); check('replace one', t == 'one dog\n\ntwo cats\n\nCAT\n', repr(t))
+        await pg.click('.rep >> text=All'); t = await md(); check('replace all', t == 'one dog\n\ntwo dogs\n\ndog\n', repr(t))
+        await pg.press('#find', 'Escape'); await pg.wait_for_timeout(200); check('find closes', await pg.locator('.ProseMirror .hit').count() == 0 and await pg.is_visible('#nav .ch'))
+        # commands, focus, goal
+        await pg.click('.ProseMirror'); await k.press('Control+k'); await k.type('focus mo'); await pg.screenshot(path=OUT + '/palette.png'); await k.press('Enter'); await pg.wait_for_timeout(300)
+        check('focus mode', not await pg.is_visible('#nav') and not await pg.is_visible('#top')); await pg.screenshot(path=OUT + '/focus.png'); await k.press('Escape'); await pg.wait_for_timeout(100); check('focus mode off', await pg.is_visible('#nav'))
+        await pg.evaluate("localStorage.setItem('colofon.words','{}');localStorage.setItem('colofon.goal','5')"); await fresh(); await pg.wait_for_timeout(600); await k.type('a b c d e f g'); await pg.wait_for_timeout(700)
+        check('daily goal', 'days' in await pg.inner_text('#toast') or 'Goal reached: 7' in await pg.inner_text('#toast'), await pg.inner_text('#toast')); check('confetti', await pg.locator('.confetti').count() == 1); await pg.screenshot(path=OUT + '/goal.png')
+        await pg.click('.goal'); await pg.wait_for_timeout(200); await pg.screenshot(path=OUT + '/stats.png'); await k.press('Escape')
+        await pg.click('#top [aria-label=Timer]'); await pg.wait_for_timeout(1200); check('timer runs', '24:5' in await pg.inner_text('.timer')); await pg.click('.timer'); check('timer stops', await pg.inner_text('.timer') == '')
+        await pg.click('#top >> text=View'); await pg.click('.menu >> text=Dark'); await pg.click('#top >> text=View'); await pg.click('.menu >> text=Violet'); v = await pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--caret')"); check('dark and accent', '#a987ff' in v or 'a987ff' in v, v); await pg.screenshot(path=OUT + '/dark.png')
+        await pg.evaluate("localStorage.clear()"); await pg.click('#top >> text=View'); await pg.click('.menu >> text=Same as computer'); await pg.click('#top >> text=View'); await pg.click('.menu >> text=Green')
+        # exports from the sample
+        await pg.evaluate("localStorage.clear(); colofon.P.pristine=true"); await pg.click('#top >> text=File'); await pg.click('text=Open the sample'); await pg.wait_for_timeout(400)
+        await pg.click('#top >> text=Export'); await pg.wait_for_timeout(100); await pg.screenshot(path=OUT + '/export.png')
+        await pg.click('.fmt >> text=ODT')
+        async with pg.expect_download() as d: await pg.click('dialog >> button:text-is("Export")')
+        await (await d.value).save_as(OUT + '/sample.odt')
+        await pg.click('#top >> text=Export'); await pg.click('.fmt >> text=Web page')
+        async with pg.expect_download() as d: await pg.click('dialog >> button:text-is("Export")')
+        await (await d.value).save_as(OUT + '/sample.html')
+        await pg.click('#top >> text=Export'); await pg.click('.fmt >> text=Markdown')
+        async with pg.expect_download() as d: await pg.click('dialog >> button:text-is("Export")')
+        await (await d.value).save_as(OUT + '/sample.zip')
+        html = await pg.evaluate("(async()=>colofon.printPage(await colofon.gather([0,1,2,3])))()"); open(OUT + '/print.html', 'w').write(html)
+        html = await pg.evaluate("(async()=>colofon.printPage(await colofon.gather([2])))()"); open(OUT + '/print-ch.html', 'w').write(html)
+        await pg.click('#top >> text=Export'); await pg.click('text=Preview pages')
+        await pg.wait_for_selector('#preview header span:has-text("page")', timeout=30000); await pg.wait_for_function("/^\\d+ pages/.test(document.querySelector('#preview header span').textContent)", timeout=30000)
+        print('    preview:', await pg.inner_text('#preview header span')); await pg.screenshot(path=OUT + '/preview.png')
+        await b.close()
+    print('FAILED: ' + ', '.join(fails) if fails else 'all good'); sys.exit(bool(fails))
+asyncio.run(main())
