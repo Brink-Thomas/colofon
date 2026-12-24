@@ -1,6 +1,8 @@
 /* Only for paginated output. */
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; }
+/* Notes are moved out of the text to the foot of the page, so the page itself carries .doc as well. */
+.pagedjs_footnote_inner_content > :first-child { padding-top: 4.5mm; background: linear-gradient(currentColor, currentColor) no-repeat 0 2.8mm / 25% .5pt; }
 .doc .pagebreak { break-after: page; }
 .doc .footnote { float: footnote; font-size: .82em; line-height: 1.35; text-align: left; text-indent: 0; font-weight: 400; font-style: normal; hyphens: auto; }
 .doc ::footnote-call { font-size: .7em; line-height: 0; vertical-align: super; font-variant-numeric: lining-nums; }

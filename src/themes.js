@@ -11,7 +11,12 @@ export const DOC_CSS = docCss
 /** A </style> inside someone's CSS would end the style element early. */
 export const safeCss = (css) => css.replace(/<\/(?=style)/gi, '<\\/')
 /** Built-in rules first, so that themes and your own CSS can change all of them. */
-export const fullCss = (meta, own, print = '') => [docCss, print, themeCss(meta), own || ''].join('\n')
+export const fullCss = (meta, own, print = '') => [docCss, print, themeCss(meta), own || '', logoCss(meta)].join('\n')
+/** The logo at the top of every page, which the title page goes without. */
+const logoCss = (meta) => {
+  const side = ['left', 'center', 'right'].includes(meta['logo-pages']) && meta.logo ? meta['logo-pages'] : null
+  return side ? `.doc .pagelogo { position: running(pagelogo); }\n@page { @top-${side} { content: element(pagelogo); vertical-align: middle; } }` : ''
+}
 /**
  * Paged.js cuts selectors at every comma, also at the ones inside :is(…), :where(…) and :not(…).
  * Writing those out in full keeps such rules working on paper.

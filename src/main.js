@@ -4,14 +4,15 @@ import { h, icon, menu, popover, toast, ask } from './ui.js'
 import { createEditor, refreshViews, commentRanges, addComment, setThread, insertBlock } from './editor.js'
 import { desktop, store, fs, join, dirOf, baseOf, pickOpen, pickSave, pickFolder, pickBrowser, download, openLink, native, bytesToB64, http, dec, enc } from './platform.js'
 import { Project, CONFIG, openPath, loadProject, loadSingle, newSingle, newThesis, split, sample, headingOf, chapterFile, keepDraft, draft, dropDraft } from './project.js'
-import { renderDocument, isOn, LABELS } from './render.js'
+import { renderDocument, titleHTML, isOn, LABELS } from './render.js'
+import { createPages, printRules } from './pages.js'
 import { parseBib, detex, Bibliography } from './bib.js'
-import { THEMES, DOC_CSS, TEMPLATE, themeCss, docVars, safeCss, flatten } from './themes.js'
+import { THEMES, DOC_CSS, TEMPLATE, themeCss, fullCss, docVars, safeCss, flatten } from './themes.js'
 import { ALL_FONTS } from './fonts.js'
 import { printPage, webPage, MATH_CSS } from './export-html.js'
-import { odt } from './export-odt.js'
+import { odt, pageSetup } from './export-odt.js'
 import { GitHub, syncRepo, safePath } from './github.js'
-import { localImages, isImage } from './images.js'
+import { localImages, metaImages, isImage } from './images.js'
 import { diffWordsWithSpace } from 'diff'
 import * as zotero from './zotero.js'
 import { createCaret } from './caret.js'
@@ -134,6 +135,7 @@ const guard = (fn) => async (...a) => { try { return await fn(...a) } catch (e) 
 function show(p, keepScroll) {
   const top = desk.scrollTop
   P = p
+  sheets?.set(showPages())
   P.counted = null
   if (finding) { finding = null; $('find').value = '' }
   sourceMode(false)
@@ -158,6 +160,7 @@ function loadChapter() {
   c.stale = false
   refreshModel()
   drawComments()
+  sheets?.reset()
 }
 function select(i, heading) {
   if (i !== P.active) {
@@ -268,7 +271,7 @@ async function saveAs(near) {
   return true
 }
 async function moveTo(dir, name, imagesFrom = P.dir) {
-  const images = [...new Set(P.chapters.flatMap((c) => localImages(c.body)))]
+  const images = [...new Set([...metaImages(P.meta), ...P.chapters.flatMap((c) => localImages(c.body))])]
   if (imagesFrom && imagesFrom !== dir) for (const n of images) { const b = await fs.readOr(join(imagesFrom, n)); if (b) await fs.write(join(dir, n), b) }
   if (name) P.chapters[0].name = name
   P.dir = dir
@@ -287,7 +290,7 @@ async function fromUploads(files) {
   else if (mds.length) p = await loadSingle(get, mds[0].name)
   else throw new Error('Choose at least one Markdown file.')
   p.images = {}
-  for (const f of files) if (isImage(f.name)) { const u = `data:${mime(f.name)};base64,${bytesToB64(new Uint8Array(await f.arrayBuffer()))}`; p.images[f.name] = u; for (const c of p.chapters) for (const n of localImages(c.body)) if (baseOf(n) === f.name) p.images[n] = u }
+  for (const f of files) if (isImage(f.name)) { const u = `data:${mime(f.name)};base64,${bytesToB64(new Uint8Array(await f.arrayBuffer()))}`; p.images[f.name] = u; for (const c of p.chapters) for (const n of localImages(c.body)) if (baseOf(n) === f.name) p.images[n] = u; for (const n of metaImages(p.meta)) if (baseOf(n) === f.name) p.images[n] = u }
   return p
 }
 
@@ -427,6 +430,35 @@ const fileMenu = () => [
   ['Save', cmd.save, false, 'Ctrl S'], desktop && ['Save as…', cmd.saveAs], !P.project && ['Split into chapters…', cmd.split], ['Export…', () => exportDialog(), false, 'Ctrl P'], null,
   ['Open the sample thesis', guard(async () => { if (await leave()) { const p = sample(); p.pristine = true; show(p) } })], desktop && ['Update Colofon…', updateDialog],
 ]
+/* Page view */
+let sheets = null
+const showPages = () => !!store.get('pages') && innerWidth > 760
+const togglePages = () => { store.set('pages', !store.get('pages')); if (!source.hidden) sourceMode(false); applyStyle(); sheets.set(showPages()); drawFoot(); drawComments(); toast(showPages() ? 'Page view: sheets as they will be printed.' : 'One continuous text.') }
+function makeSheets() {
+  const edge = (s, side, no) => {
+    const slot = side === 'top' ? s.header : s.footer
+    const cell = { start: '', center: '', end: '' }
+    if (slot) cell[slot.align] = slot.kind === 'page' ? String(no) + (slot.total ? ' / …' : '') : (isOn(P.meta.numbered, false) && /^# /m.test(P.chapter.body) && !/^# .*\{(-|\.unnumbered)\}\s*$/m.test(P.chapter.body) ? (model?.chapters[P.active].heads[0] ?? 0) + 1 + ' ' : '') + headingOf(P.chapter.body)
+    if (side === 'top' && P.meta.logo && P.meta['logo-pages']) { const img = h('img', { alt: '' }); imageUrl(P.meta.logo).then((u) => { img.src = u }); img.style.height = (parseFloat(P.meta['logo-pages-height']) || 12) + 'mm'; cell[{ left: 'start', center: 'center', right: 'end' }[P.meta['logo-pages']]] = img }
+    return h('span', { class: 'edge ' + side + (slot?.italic ? ' it' : '') }, h('span', {}, cell.start), h('span', {}, cell.center), h('span', {}, cell.end))
+  }
+  const title = () => {
+    if (!P.meta.title && !P.meta.logo) return null
+    const t = document.createElement('template')
+    t.innerHTML = titleHTML(P.meta)
+    const el = t.content.firstElementChild
+    el.title = 'Change this under Document'
+    el.onclick = () => openPanel('details')
+    el.querySelectorAll('img').forEach((i) => { const src = i.getAttribute('src'); i.removeAttribute('src'); imageUrl(src).then((u) => { i.src = u }) })
+    return el
+  }
+  sheets = createPages({
+    editor, desk, sheet: $('sheet'), edge, title,
+    setup: () => pageSetup(fullCss(P.meta, P.css)),
+    ready: () => ({ index: P.active, chapters: P.chapters }),
+    html: async (i) => printPage({ ...(await gather([i], true)), titlePage: false, view: true }),
+  })
+}
 const look = () => store.get('look', 'system')
 const setLook = (v) => { store.set('look', v); applyLook() }
 const ACCENTS = { green: 'Green', blue: 'Blue', violet: 'Violet', berry: 'Berry', amber: 'Amber' }
@@ -442,7 +474,7 @@ const typewriter = () => !!store.get('typewriter')
 const toggleTypewriter = () => { store.set('typewriter', !typewriter()); applyLook(); toast(typewriter() ? 'Typewriter mode: the line you write stays in place.' : 'Typewriter mode is off.'); editor.commands.focus() }
 const toggleFocus = () => { const on = app.classList.toggle('focusing'); if (on) { $('panel').hidden = true; toast('Focus mode. Press Ctrl+J or Esc to leave.') } drawComments(); editor.commands.focus(undefined, { scrollIntoView: true }) }
 const viewMenu = () => [
-  ['Focus mode', toggleFocus, app.classList.contains('focusing'), 'Ctrl J'], ['Typewriter mode', toggleTypewriter, typewriter()], [source.hidden ? 'Show Markdown source' : 'Show finished text', () => sourceMode(source.hidden), false, 'Ctrl /'], null,
+  ['Page view', togglePages, showPages(), 'Ctrl Alt P'], ['Focus mode', toggleFocus, app.classList.contains('focusing'), 'Ctrl J'], ['Typewriter mode', toggleTypewriter, typewriter()], [source.hidden ? 'Show Markdown source' : 'Show finished text', () => sourceMode(source.hidden), false, 'Ctrl /'], null,
   ['Light', () => setLook('light'), look() === 'light'], ['Dark', () => setLook('dark'), look() === 'dark'], ['Same as computer', () => setLook('system'), look() === 'system'], null,
   ...Object.entries(ACCENTS).map(([k, l]) => [l, () => setAccent(k), store.get('accent', 'green') === k, null, k]),
 ]
@@ -480,6 +512,7 @@ function drawFoot() {
     P.project ? h('span', { class: 'wide' }, `${total.toLocaleString()} in total`) : '',
     h('span', { class: 'wide' }, `${Math.max(1, Math.round((c.words ?? 0) / 220))} min read`),
     h('button', { class: 'wide', title: 'Change the language', onclick: () => openPanel('details') }, lang),
+    h('button', { class: 'wide', title: 'Show sheets of paper or one continuous text (Ctrl+Alt+P)', 'aria-pressed': String(showPages()), onclick: togglePages }, showPages() ? 'Pages' : 'Continuous'),
     h('button', { class: 'wide', title: 'Finished text or Markdown (Ctrl+/)', onclick: () => sourceMode(source.hidden) }, source.hidden ? 'Finished text' : 'Markdown'))
 }
 
@@ -577,15 +610,47 @@ const setMeta = (k, v) => {
   if (v === '' || v == null) delete P.meta[k]; else P.meta[k] = v
   if (k === 'numbered') app.classList.toggle('numbered', isOn(v, false))
   if (k === 'lang' || k === 'theme') applyStyle()
+  else sheets?.reset(true)
   touch('config')
   later()
 }
 const input = (label, k, extra = {}) => h('label', { class: 'fl' }, label, h('input', { class: 'f', value: P.meta[k] ?? '', oninput: (e) => setMeta(k, e.target.value.trim()), ...extra }))
 const pick = (label, value, options, on) => h('label', { class: 'fl' }, label, h('select', { class: 'f', onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l))))
 
+/* Logos */
+async function storeImage(name, bytes, type) {
+  if (!desktop || !P.dir) return `data:${type || mime(name)};base64,${bytesToB64(bytes)}`
+  const m = /^(.*?)(\.\w+)?$/.exec(name.replace(/[^\p{L}\p{N}._-]+/gu, '-'))
+  let src, i = 1
+  do { src = `images/${m[1]}${i > 1 ? '-' + i : ''}${m[2] || '.png'}`; i++ } while ((await fs.mtime(join(P.dir, src))) != null)
+  await fs.write(join(P.dir, src), bytes)
+  return src
+}
+function logoFields() {
+  const choose = (k) => guard(async () => {
+    let src
+    if (desktop) { const p = await pickOpen([{ name: 'Images', extensions: ['png', 'svg', 'jpg', 'jpeg', 'webp', 'gif'] }]); if (!p) return; src = await storeImage(baseOf(p), await fs.read(p)) }
+    else { const [f] = await pickBrowser('image/*'); if (!f) return; src = await storeImage(f.name, new Uint8Array(await f.arrayBuffer()), f.type) }
+    setMeta(k, src)
+    openPanel('details')
+  })
+  const one = (k, label) => {
+    if (!P.meta[k]) return h('button', { class: 'plain', onclick: choose(k) }, label)
+    const img = h('img', { alt: '' })
+    imageUrl(P.meta[k]).then((u) => { img.src = u })
+    return h('div', { class: 'logo-row' }, h('div', { class: 'pic' }, img),
+      h('label', { class: 'fl' }, 'Width in mm', h('input', { class: 'f', type: 'number', min: 5, max: 160, value: P.meta[k + '-width'] || 40, oninput: (e) => setMeta(k + '-width', e.target.value) })),
+      h('button', { class: 'lnk', onclick: choose(k) }, 'Replace'), h('button', { class: 'lnk', onclick: () => { if (k === 'logo' && P.meta.logo2) { setMeta('logo', P.meta.logo2); setMeta('logo-width', P.meta['logo2-width']); setMeta('logo2', ''); setMeta('logo2-width', '') } else { setMeta(k, ''); setMeta(k + '-width', '') } openPanel('details') } }, 'Remove'))
+  }
+  return [h('h3', {}, 'Logos'), h('p', { class: 'hint' }, 'At the top of the title page: one in the middle, or two at the sides.'), one('logo', 'Add a logo…'), P.meta.logo && one('logo2', 'Add a second logo…'),
+    P.meta.logo && h('div', { class: 'two' }, pick('First logo on other pages', P.meta['logo-pages'] || '', [['', 'No'], ['left', 'Top left'], ['center', 'Top center'], ['right', 'Top right']], (v) => { setMeta('logo-pages', v); openPanel('details') }),
+      P.meta['logo-pages'] && h('label', { class: 'fl' }, 'Height there, in mm', h('input', { class: 'f', type: 'number', min: 4, max: 20, value: P.meta['logo-pages-height'] || 12, oninput: (e) => setMeta('logo-pages-height', e.target.value) })))]
+}
+
 function detailsPanel() {
   return [
     input('Title', 'title'), input('Subtitle', 'subtitle'), input('Author', 'author'), input('Supervisor', 'supervisor'), input('Institution', 'institution'), input('Faculty', 'faculty'), input('Degree line', 'degree', { placeholder: 'Submitted for the degree of Bachelor of…' }), input('Date', 'date'),
+    ...logoFields(),
     h('h3', {}, 'Text'),
     pick('Language', (P.meta.lang || 'en').slice(0, 2), Object.keys(LABELS).map((l) => [l, { en: 'English', nl: 'Nederlands', fr: 'Français', de: 'Deutsch' }[l]]), (v) => setMeta('lang', v)),
     pick('Citations', P.meta.citations || 'ieee', [['ieee', 'Numbers (IEEE)'], ['apa', 'Author and year (APA 7)']], (v) => setMeta('citations', v)),
@@ -595,7 +660,11 @@ function detailsPanel() {
 }
 
 /* Style */
-function applyStyle() { docStyle.textContent = [DOC_CSS, themeCss(P.meta), safeCss(P.css), docVars(P.meta)].join('\n') }
+function applyStyle() {
+  const own = [themeCss(P.meta), safeCss(P.css)].join('\n')
+  docStyle.textContent = [DOC_CSS, own, showPages() ? printRules(own.replace(/\/\*[^]*?\*\//g, '')) : '', docVars(P.meta)].join('\n')
+  sheets?.reset(true)
+}
 const varOf = (css, k) => new RegExp(`\\.doc\\s*\\{[^}]*?${k}\\s*:\\s*([^;}]+)`).exec(css)?.[1].trim()
 const setVar = (css, k, v) => {
   const re = new RegExp(`(\\.doc\\s*\\{[^}]*?)${k}\\s*:\\s*[^;}]+;?[ \\t]*\\n?[ \\t]*`)
@@ -760,7 +829,7 @@ function layoutComments() {
   const list = commentRanges(editor.state.doc)
   const ids = new Set(list.map((c) => c.id))
   for (const [id, c] of cards) if (!ids.has(id)) { c.el.remove(); cards.delete(id) }
-  const roomy = desk.clientWidth >= 900
+  const roomy = desk.clientWidth >= (sheets?.on ? $('sheet').offsetWidth + 320 : 900)
   desk.classList.toggle('has-comments', roomy && list.length > 0)
   commentStyle.textContent = activeComment ? `.doc.ProseMirror mark.comment[data-id="${CSS.escape(activeComment)}"]{background:var(--mark-strong)}` : ''
   const base = desk.getBoundingClientRect().top - desk.scrollTop
@@ -807,23 +876,18 @@ const ctx = {
   addImage: guard(async (f) => insertImage(f.name || 'image.png', new Uint8Array(await f.arrayBuffer()), f.type)),
 }
 async function insertImage(name, bytes, type) {
-  let src
-  if (desktop && P.dir) {
-    const m = /^(.*?)(\.\w+)?$/.exec(name.replace(/[^\p{L}\p{N}._-]+/gu, '-'))
-    let i = 1
-    do { src = `images/${m[1]}${i > 1 ? '-' + i : ''}${m[2] || '.png'}`; i++ } while ((await fs.mtime(join(P.dir, src))) != null)
-    await fs.write(join(P.dir, src), bytes)
-  } else src = `data:${type || mime(name)};base64,${bytesToB64(bytes)}`
+  const src = await storeImage(name, bytes, type)
   editor.chain().focus().insertContent({ type: 'figure', attrs: { src } }).run()
 }
 
 /* ---------- Export ---------- */
 
-async function gather(include) {
-  await flush()
+async function gather(include, quiet) {
+  if (!quiet) await flush()
   pull()
   const map = {}
   for (const i of include) for (const n of localImages(P.chapters[i].body)) map[n] = await imageUrl(n)
+  for (const n of metaImages(P.meta)) map[n] = await imageUrl(n)
   // Absolute paths and paths outside the folder are only read from this computer.
   for (const m of P.chapters.flatMap((c) => [...c.body.matchAll(/\]\(<?((?:[a-z]:)?[/\\][^>)]+|\.\.[/\\][^>)]+)>?\)/gi)])) map[m[1]] ??= await imageUrl(m[1])
   return { source: { ...P.source, include }, bib: P.allBib, css: P.css, titlePage: include.length === P.chapters.length, images: (s) => { let d = s; try { d = decodeURI(s) } catch { /* keep */ } return map[d.replace(/^\.\//, '')] || map[d] || s } }
@@ -936,7 +1000,7 @@ async function github(cfg = gitCfg()) {
 }
 /** Which files on GitHub belong to this document. */
 function wanted(path) {
-  if (!P.project) return [P.chapters[0].name, P.names.css, P.names.bib, 'zotero.bib'].includes(path) || localImages(P.chapters[0].body).includes(path)
+  if (!P.project) return [P.chapters[0].name, P.names.css, P.names.bib, 'zotero.bib'].includes(path) || [...metaImages(P.meta), ...localImages(P.chapters[0].body)].includes(path)
   return path === CONFIG || path === 'style.css' || /^[^/]+\.bib$/.test(path) || (/\.(md|markdown|txt)$/i.test(path) && !/^(docs\/|README|LICEN[SC]E)/i.test(path)) || (isImage(path) && !path.startsWith('docs/'))
 }
 let syncing = false, lastSync = 0
@@ -952,7 +1016,7 @@ const sync = async (quiet, name) => {
     const gh = await github(cfg)
     setStatus('Syncing…')
     const known = cfg.known || {}
-    const local = [...Object.keys(P.files()), ...P.chapters.flatMap((c) => localImages(c.body))]
+    const local = [...Object.keys(P.files()), ...metaImages(P.meta), ...P.chapters.flatMap((c) => localImages(c.body))]
     const label = (r) => name || (r.sent.length + r.merged.length ? 'Update ' + [...r.sent, ...r.merged].slice(0, 3).join(', ') + (r.sent.length > 3 ? ` and ${r.sent.length - 3} more` : '') : 'Update web page')
     const io = { read: (n) => fs.readOr(join(p.dir, n)), write: (n, b) => fs.write(join(p.dir, n), b) }
     const page = async () => webPage({ ...(await gather([...P.chapters.keys()])), comments: !!cfg.webComments })
@@ -1114,8 +1178,10 @@ editor.on('selectionUpdate', () => {
   const id = m?.attrs.id || null
   if (id !== activeComment && editor.view.hasFocus()) { activeComment = id; drawComments() }
 })
+makeSheets()
 createCaret(editor, desk, { typewriter })
 editor.on('selectionUpdate', () => { clearTimeout(drawFoot.t); drawFoot.t = setTimeout(drawFoot, 60) })
+addEventListener('resize', () => { if (sheets.on !== showPages()) { applyStyle(); sheets.set(showPages()) } })
 $('scrim').onclick = () => app.classList.add('nonav')
 if (innerWidth <= 760) app.classList.add('nonav')
 
@@ -1124,6 +1190,7 @@ addEventListener('keydown', (e) => {
   const f = { s: cmd.save, o: cmd.open, p: () => exportDialog(), f: openFind, j: toggleFocus, k: palette, '/': () => sourceMode(source.hidden) }[e.key.toLowerCase()]
   if (f && !e.defaultPrevented) { e.preventDefault(); f() }
 })
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === 'KeyP') { e.preventDefault(); togglePages() } })
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('focusing') && !document.querySelector('dialog[open], .popover, .suggest:not([hidden])')) toggleFocus() })
 addEventListener('beforeunload', () => { pull(); if (!P.dir) keepDraft(P) })
 
@@ -1162,4 +1229,4 @@ start().then(async () => {
   if (store.get('justUpdated')) { store.set('justUpdated', false); toast(`Colofon is now version ${update.VERSION}.`) }
   if (store.get('updateRepo') && Date.now() - store.get('updateChecked', 0) > 72e6) lookForUpdate().catch(() => {})
 })
-if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten }
+if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, get sheets() { return sheets } }

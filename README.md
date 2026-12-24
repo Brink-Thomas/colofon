@@ -28,6 +28,7 @@ Documents and settings are never touched. If an update does not start, Colofon g
 ## Every day
 
 - The ring in the toolbar counts today's words against your daily goal. Click it for your streak and the last two weeks. Deleted words are subtracted.
+- `Ctrl+Alt+P`, or *Continuous* in the status bar, switches to page view: sheets with the margins, page numbers and footnotes of the PDF.
 - `Ctrl+J` is focus mode: only the paragraph you are writing stays bright.
 - **View → Typewriter mode** keeps the line you write at the same height.
 - The clock starts 25 minutes of writing, then suggests a break.
@@ -69,6 +70,10 @@ My thesis/
 ```
 
 Export takes the whole project, a selection, or one file per chapter. A chapter exported alone keeps its own number.
+
+## Logos
+
+Under **Document → Logos** you add one or two logos for the title page, and choose whether the first one also appears at the top of the other pages. They go into the PDF, the ODT and the web page (the web page shows them on the title only).
 
 ## Styling
 

@@ -9,10 +9,11 @@ APP = os.path.abspath('src-tauri/target/release/colofon')
 W = '/tmp/desk'; shutil.rmtree(W, ignore_errors=True)
 A, B = W + '/a/My thesis', W + '/b'
 for d in (A + '/images', B, W + '/out', W + '/homeA', W + '/homeB'): os.makedirs(d)
-open(A + '/colofon.json', 'w').write(json.dumps({'format': 1, 'meta': {'title': 'Étude', 'author': 'A', 'numbered': 'true', 'lang': 'nl', 'citations': 'apa'}, 'chapters': ['01.md', '02 two.md'], 'extra': 1}))
+open(A + '/colofon.json', 'w').write(json.dumps({'format': 1, 'meta': {'title': 'Étude', 'author': 'A', 'numbered': 'true', 'lang': 'nl', 'citations': 'apa', 'logo': 'images/logo.png', 'logo-pages': 'left'}, 'chapters': ['01.md', '02 two.md'], 'extra': 1}))
 open(A + '/01.md', 'w').write('# Een\n\nTekst [@zot1].[^1]\n\n![Foto](images/p.png)\n\n[^1]: Noot\n')
 open(A + '/02 two.md', 'w').write('# Twee\n\nMeer tekst.\n')
 subprocess.run(['convert', '-size', '300x150', 'xc:tomato', A + '/images/p.png'])
+subprocess.run(['convert', '-size', '200x80', 'xc:navy', A + '/images/logo.png'])
 picked = {'n': 0}
 class Z(BaseHTTPRequestHandler):
     def log_message(s, *a): pass
@@ -83,10 +84,13 @@ def start(arg, home, port):
     drv = subprocess.Popen(['tauri-driver', '--port', str(port), '--native-port', str(port + 1)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.5)
     o = ArgOptions(); o.set_capability('tauri:options', {'application': APP, 'args': [arg] if arg else []}); o.set_capability('browserName', 'wry')
-    d = webdriver.Remote(f'http://127.0.0.1:{port}', options=o); d.set_script_timeout(120); time.sleep(2)
+    d = webdriver.Remote(f'http://127.0.0.1:{port}', options=o); d.set_script_timeout(120)
+    for _ in range(60):
+        time.sleep(.5)
+        if d.execute_script('return !!(window.colofon && window.colofonReady)'): break
     return drv, d
 def run(d, js): 
-    r = d.execute_async_script("const done=arguments[arguments.length-1];(async()=>{" + js + "})().then(r=>done({r}),e=>done({e:String(e&&e.stack||e)}))")
+    r = d.execute_async_script("const done=arguments[arguments.length-1];(async()=>{" + js + "})().then(r=>done({r}),e=>done({e:String(e)+' '+String(e&&e.stack)}))")
     if 'e' in r: raise Exception(r['e'])
     return r.get('r')
 os.environ['no_proxy'] = '127.0.0.1,localhost'
@@ -112,6 +116,10 @@ try:
     time.sleep(.1); open(A + '/02 two.md', 'w').write('# Twee\n\nVan buiten.\n')
     run(d, "dispatchEvent(new Event('focus')); await new Promise(r=>setTimeout(r,1500))")
     check('picks up outside changes', run(d, "return colofon.P.chapters[1].body") == '# Twee\n\nVan buiten.\n')
+    # Page view in the desktop app's own browser engine
+    run(d, "document.querySelector('#foot button[aria-pressed]').click(); for (let i = 0; i < 80 && !document.querySelector('.sheetgap.last'); i++) await new Promise(r => setTimeout(r, 200)); await new Promise(r => setTimeout(r, 500))")
+    check('page view with the logo from the folder', run(d, "return document.querySelectorAll('.sheetgap').length >= 2 && document.querySelector('.cover .logo').naturalWidth === 200")); d.save_screenshot('/tmp/desk/pages.png')
+    run(d, "document.querySelector('#foot button[aria-pressed=true]').click()")
     # Exports through the native side
     for inc, name in (([0, 1], 'all'), ([1], 'ch2')):
         r = run(d, f"const g=await colofon.gather({inc}); return await window.__TAURI_INTERNALS__.invoke('export_pdf',{{html:colofon.printPage(g),path:'{W}/out/{name}.pdf'}})")
@@ -130,7 +138,7 @@ try:
     # Sync, first computer
     git = "colofon.setGit({repo:'me/thesis',branch:'main',api:'http://127.0.0.1:8100',auto:false,web:true,known:{}},'tok');"
     run(d, git + "await colofon.sync()")
-    check('sync uploads', sorted(gfiles()) == ['01.md', '02 two.md', 'colofon.json', 'docs/index.html', 'images/p.png', 'zotero.bib'], sorted(gfiles()))
+    check('sync uploads', sorted(gfiles()) == ['01.md', '02 two.md', 'colofon.json', 'docs/index.html', 'images/logo.png', 'images/p.png', 'zotero.bib'], sorted(gfiles()))
     check('phone page', 'Van buiten' in cloud_text('docs/index.html') and 'noindex' in cloud_text('docs/index.html'))
     # Second computer
     os.makedirs(B + '/My thesis'); shutil.copy(A + '/colofon.json', B + '/My thesis/'); shutil.copy(A + '/01.md', B + '/My thesis/'); shutil.copy(A + '/02 two.md', B + '/My thesis/')

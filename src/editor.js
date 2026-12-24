@@ -7,6 +7,7 @@ import { baseExtensions, makeParser, toMarkdown, Figure, InlineImage, MathInline
 import { mathHTML } from './render.js'
 import { md } from './md.js'
 import { Find } from './find.js'
+import { Pages } from './pages.js'
 import { h, menu, popover, toast, icon } from './ui.js'
 
 /* ---------- Things that show finished output but open an editor when clicked ---------- */
@@ -317,6 +318,7 @@ function blockHandle(editor, scroller, ctx) {
   const find = (y) => {
     const box = editor.view.dom.getBoundingClientRect()
     for (const el of editor.view.dom.children) {
+      if (el.classList.contains('sheetgap')) continue
       const r = el.getBoundingClientRect()
       if (y >= r.top - 4 && y <= r.bottom + 4) return { el, r, box }
     }
@@ -460,7 +462,7 @@ export function createEditor(element, ctx) {
     extensions: [
       ...baseExtensions().filter((e) => !names.has(e.name)), ...views,
       Placeholder.configure({ placeholder: ({ node, editor: e }) => (node.type.name === 'heading' ? 'Heading ' + node.attrs.level : e.isEmpty ? 'Start writing, or type / for headings, tables, figures…' : 'Type / for options') }),
-      Suggest(ctx), Shortcuts(ctx), Find,
+      Suggest(ctx), Shortcuts(ctx), Find, Pages,
     ],
     editorProps: { attributes: { class: 'doc', spellcheck: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document' } },
     onUpdate: () => ctx.changed(),

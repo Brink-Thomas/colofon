@@ -2,6 +2,7 @@ import paged from '../node_modules/pagedjs/dist/paged.polyfill.min.js?raw'
 import mathCss from 'temml/dist/Temml-Local.css?raw'
 import printCss from './print.css?raw'
 import webCss from './web.css?raw'
+import { PROBE } from './pages.js'
 import { renderDocument, esc } from './render.js'
 import { fullCss, flatten, safeCss } from './themes.js'
 import { fontsFor } from './fonts.js'
@@ -41,7 +42,7 @@ const breaksChapters = (css) => /\.doc h1[^{}]*\{[^}]*break-before:\s*page/.test
 const page = (meta, css, body, extra = '') => `<!doctype html>
 <html lang="${esc(meta.lang || 'en')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(meta.title || 'Document')}</title>${meta.author ? `<meta name="author" content="${esc(meta.author)}">` : ''}
-<style>${safeCss(css)}</style>${extra}</head><body>${body}</body></html>`
+<style>${safeCss(css)}</style>${extra}</head><body${extra.includes('PagedConfig') ? ' class="doc"' : ''}>${body}</body></html>`
 
 // Paged.js drops rules for screens, so the look of the preview travels outside its reach.
 const SCREEN = `@media screen {
@@ -51,9 +52,9 @@ const SCREEN = `@media screen {
 }`
 
 /** A page that lays itself out as sheets of paper. Used for the preview and for the PDF. */
-export function printPage({ source, bib, css, images = (s) => s, comments = false, titlePage = true }) {
-  const { html, meta } = renderDocument(source, { bib, titlePage, notes: 'foot', image: images, comments })
-  const styles = flatten(fullCss(meta, css, printCss))
+export function printPage({ source, bib, css, images = (s) => s, comments = false, titlePage = true, view = false }) {
+  const { html, meta } = renderDocument(source, { bib, titlePage, notes: 'foot', image: images, comments, view })
+  const styles = flatten(fullCss(meta, css, printCss) + (titlePage && (meta.title || meta.logo) && meta['logo-pages'] ? `\n@page :first { @top-${meta['logo-pages']} { content: none; } }` : ''))
   // The stylesheet goes to Paged.js as one <style>; the fonts stay outside, so it need not parse them.
   const boot = `<script>
 window.PagedConfig = { auto: false }
@@ -79,6 +80,7 @@ addEventListener('DOMContentLoaded', async () => {
     document.title = finalTitle
     release()
     say({ colofon: 'pages', total: flow.total })
+    ${view ? `say({ colofon: 'probe', pages: ${PROBE} })` : ''}
     if (document.documentElement.dataset.autoprint === '1') setTimeout(() => print(), 300)
   } catch (e) { say({ colofon: 'error', message: String(e && e.message || e) }); release() }
 })

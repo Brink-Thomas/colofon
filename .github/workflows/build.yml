@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          find src-tauri/target -path '*release/bundle/*' -type f \( -name '*setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          find src-tauri/target -path '*release/bundle/*' -type f \( -name 'Colofon_*' \) -exec cp {} out/ \;
           if [ "${{ matrix.name }}" = Linux ]; then cp Colofon.colofon-update out/; fi
       - uses: actions/upload-artifact@v4
         with: { name: "Colofon-${{ matrix.name }}", path: out }

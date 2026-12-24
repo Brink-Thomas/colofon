@@ -6,7 +6,7 @@ import { loadProject, loadSingle, CONFIG } from './project.js'
 import { fullCss, safeCss } from './themes.js'
 import { fontsFor } from './fonts.js'
 import { MATH_CSS } from './export-html.js'
-import { localImages, isImage } from './images.js'
+import { localImages, metaImages, isImage } from './images.js'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls || '' })
@@ -16,6 +16,7 @@ style.textContent = webCss
 async function show(p, image) {
   const map = {}
   for (const c of p.chapters) for (const n of localImages(c.body)) map[n] = await image(n)
+  for (const n of metaImages(p.meta)) map[n] = await image(n)
   const out = renderDocument(p.source, { bib: p.allBib, comments: true, image: (s) => { try { s = decodeURI(s) } catch { /* keep */ } return map[s.replace(/^\.\//, '')] || s } })
   const css = fullCss(p.meta, p.css)
   style.textContent = fontsFor(css, out.html) + MATH_CSS + safeCss(css) + webCss

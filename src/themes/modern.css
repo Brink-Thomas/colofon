@@ -19,6 +19,7 @@
 @media print {
   .doc h1 { margin-top: 1.8em; }
   .doc .titlepage { margin-bottom: 14mm; padding-bottom: 6mm; border-bottom: 2pt solid var(--accent); }
+  .doc .titlepage .logos:not(.two) { justify-content: flex-start; }
   .doc .titlepage .title { color: var(--accent); }
   .doc .titlepage p:not(.title, .subtitle) { margin: 0; }
 }

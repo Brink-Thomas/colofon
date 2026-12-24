@@ -69,6 +69,20 @@ input, textarea { caret-color: var(--caret); }
 .ProseMirror > * { transition: opacity .25s; } .focusing .ProseMirror > :not(.cur) { opacity: .3; } .focusing :is(#top, #nav, #foot, #panel, #margin) { display: none; } .focusing #desk.has-comments #sheet { margin: 0 auto; }
 .typing #sheet, .focusing #sheet { padding-top: 38vh; padding-bottom: 60vh; } .typing .ProseMirror > .cur { background: linear-gradient(color-mix(in srgb, var(--caret) 7%, transparent) 0 0); box-shadow: 0 0 0 6px color-mix(in srgb, var(--caret) 7%, transparent); border-radius: 2px; }
 
+/* Page view */
+.probe { position: fixed; left: 0; top: 0; width: 1000px; height: 1200px; opacity: .01; border: 0; z-index: -1; pointer-events: none; } /* On screen, because browsers pause frames that are out of sight */
+#desk.paper { background: var(--under); } :root { --under: #dfe5e3; } :root[data-theme=dark] { --under: #121716; } @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --under: #121716; } }
+#desk.paper #sheet { width: var(--pw); max-width: none; margin: 24px auto 40vh; padding: 0; } #desk.paper.has-comments #sheet { margin-left: max(24px, calc((100% - var(--pw) - 330px) / 2)); }
+.ProseMirror { white-space: pre-wrap !important; } .ProseMirror li > p:last-child, .ProseMirror li > p:has(+ :is(ul, ol)) { margin-bottom: 0; }
+#desk.paper .ProseMirror { background: var(--desk); padding: 0 var(--mr) 0 var(--ml); min-height: 0; }
+.paper .ProseMirror .atom-mathBlock { padding: 0; margin: 1em 0; }
+.sheetgap { display: block; margin: 0 calc(-1 * var(--mr)) 0 calc(-1 * var(--ml)); text-align: left; text-indent: 0; font: 400 10pt/1.35 var(--font-body); color: var(--soft); user-select: none; cursor: default; white-space: normal; hyphens: none; letter-spacing: 0; clear: both; }
+.sheetgap > span { display: block; } .sheetgap .desk { height: 22px; background: var(--under); box-shadow: inset 0 5px 6px -5px #0003; }
+.sheetgap .edge { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 var(--mr) 0 var(--ml); } .sheetgap .edge.top { height: var(--mt); } .sheetgap .edge.bottom { height: var(--mb); } .sheetgap .edge span:last-child { text-align: right; } .sheetgap .edge span:nth-child(2) { text-align: center; } .sheetgap .edge.it { font-style: italic; } .sheetgap .edge img { display: inline-block; max-width: none; }
+.sheetgap .notes { padding: 6px var(--mr) 0 var(--ml); font-size: 9.4pt; color: var(--ink); opacity: .8; } .sheetgap .notes::before { content: ''; display: block; width: 25%; border-top: 1px solid currentColor; margin-bottom: 5px; } .sheetgap .notes > span { display: block; } .sheetgap .notes b { font-size: .75em; vertical-align: super; line-height: 0; }
+.sheetgap .cover { box-sizing: border-box; padding: var(--mt) var(--mr) var(--mb) var(--ml); color: var(--ink); font-size: var(--size); line-height: var(--leading); cursor: pointer; }
+.focusing .ProseMirror > .sheetgap { opacity: 1; } .focusing #desk.paper #sheet { margin: 24px auto 60vh; } .paper.paper #sheet, .typing .paper #sheet, .focusing .paper #sheet { padding: 0; }
+
 /* Goal */
 .popover.wide:not(.menu) { width: min(360px, calc(100vw - 16px)); padding: 18px; } .stats .big { display: flex; gap: 16px; align-items: center; } .stats .big b { display: block; font-size: 30px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; } .stats .big span { display: block; color: var(--soft); font-size: 14px; } .stats .big .streak { color: var(--ui-accent); font-weight: 600; }
 .bars { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; height: 96px; margin: 18px 0 14px; } .bars div { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; } .bars i { display: block; min-height: 2px; background: color-mix(in srgb, var(--ink) 20%, transparent); border-radius: 2px 2px 0 0; } .bars .hit { background: none; } .bars .hit i { background: var(--caret); } .bars small { color: var(--soft); font-size: 11px; height: 16px; flex: none; } .stats .line { display: flex; align-items: center; justify-content: space-between; } .stats .line .f { width: 100px; }
@@ -92,7 +106,7 @@ input, textarea { caret-color: var(--caret); }
 .ProseMirror :is(td, th, li) .is-empty::before { display: none !important; }
 .doc.ProseMirror { counter-reset: h1 var(--h1, 0) fig var(--fig0, 0) tab var(--tab0, 0) fn; }
 .doc h1 { counter-reset: h2; } .doc h2 { counter-reset: h3; } .doc h3 { counter-reset: h4; }
-.numbered .ProseMirror :is(h1, h2, h3, h4):not(.unnumbered)::before { margin-right: .45em; font-variant-numeric: lining-nums; }
+.numbered .ProseMirror :is(h1, h2, h3, h4):not(.unnumbered)::before { margin-right: .7em; font-variant-numeric: lining-nums; }
 .numbered .ProseMirror > h1:not(.unnumbered) { counter-increment: h1; } .numbered .ProseMirror > h2:not(.unnumbered) { counter-increment: h2; } .numbered .ProseMirror > h3:not(.unnumbered) { counter-increment: h3; } .numbered .ProseMirror > h4:not(.unnumbered) { counter-increment: h4; }
 .numbered .ProseMirror > h1:not(.unnumbered)::before { content: counter(h1); } .numbered .ProseMirror > h2:not(.unnumbered)::before { content: counter(h1) '.' counter(h2); } .numbered .ProseMirror > h3:not(.unnumbered)::before { content: counter(h1) '.' counter(h2) '.' counter(h3); } .numbered .ProseMirror > h4:not(.unnumbered)::before { content: counter(h1) '.' counter(h2) '.' counter(h3) '.' counter(h4); }
 .ProseMirror figure:has(figcaption:not(.is-empty)) { counter-increment: fig; } .ProseMirror figcaption:not(.is-empty)::before { content: var(--fig) ' ' counter(fig) '. '; font-weight: 700; }
@@ -145,6 +159,8 @@ fieldset { border: 0; padding: 0; margin: 14px 0 0; } legend { padding: 0; font-
 
 .lnk { color: var(--ui-accent); font-weight: 600; font-size: 13.5px; padding: 2px 0; } .when { color: var(--soft); font-size: 13px; } .steps { padding-left: 1.3em; margin: 8px 0; } .steps li { margin: 5px 0; } #panel a { color: var(--ui-accent); } .warn { color: var(--red); }
 .diff { max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.6 'Libertinus Serif', serif; border: 1px solid var(--line); border-radius: 7px; padding: 12px 14px; } .diff ins { background: color-mix(in srgb, var(--ui-accent) 18%, transparent); text-decoration: underline; text-decoration-thickness: 1px; } .diff del { color: var(--red); } .diff .gap { color: var(--soft); }
+
+.logo-row { display: flex; align-items: end; gap: 10px; margin: 8px 0; } .logo-row .pic { width: 84px; height: 56px; border: 1px solid var(--line); border-radius: 6px; background: #fff; display: grid; place-items: center; padding: 5px; flex: none; } .logo-row img { max-width: 100%; max-height: 44px; } #panel .logo-row .fl { margin: 0; flex: 1; } .logo-row .lnk { min-height: 36px; }
 
 /* Page preview */
 #preview { position: fixed; inset: 0; z-index: 60; background: var(--wash); display: flex; flex-direction: column; font-family: var(--ui); } #preview header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--paper); border-bottom: 1px solid var(--line); } #preview header span { margin-right: auto; color: var(--soft); } #preview iframe { flex: 1; border: 0; }

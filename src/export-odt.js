@@ -120,17 +120,19 @@ export async function odt({ source, bib, css, images = (s) => s, titlePage = tru
   const country = (land || { en: 'GB', nl: 'NL', fr: 'FR', de: 'DE' }[lang] || 'none').toUpperCase()
   const body = new DOMParser().parseFromString(`<main>${html}</main>`, 'text/html').querySelector('main')
 
+  const badge = body.querySelector('.pagelogo img')
+  body.querySelector('.pagelogo')?.remove()
   const files = {}
   const manifest = []
   const auto = [] // automatic styles made on the way
   const count = { note: 0, obj: 0, img: 0, frame: 0, table: 0, ann: 0 }
   const pics = new Map()
-  for (const img of body.querySelectorAll('img')) {
+  for (const img of [badge, ...body.querySelectorAll('img')].filter(Boolean)) {
     const src = img.getAttribute('src')
     if (!pics.has(src)) pics.set(src, await imageInfo(src))
   }
 
-  const frame = (img, maxMm, pct) => {
+  const frame = (img, maxMm, pct, wide) => {
     const info = pics.get(img.getAttribute('src'))
     if (!info) return `<text:span>[${x(img.getAttribute('alt') || img.getAttribute('src'))}]</text:span>`
     if (!info.path) {
@@ -138,7 +140,7 @@ export async function odt({ source, bib, css, images = (s) => s, titlePage = tru
       files[info.path] = info.bytes
       manifest.push([info.path, info.type])
     }
-    const w = pct ? (maxMm * pct) / 100 : Math.min(maxMm, info.w * MM.px)
+    const w = wide ? Math.min(maxMm, wide) : pct ? (maxMm * pct) / 100 : Math.min(maxMm, info.w * MM.px)
     return `<draw:frame draw:style-name="Fr" draw:name="Image${++count.frame}" text:anchor-type="as-char" svg:width="${w.toFixed(2)}mm" svg:height="${((w * info.h) / info.w).toFixed(2)}mm"><draw:image xlink:href="${info.path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad" draw:mime-type="${info.type}"/><svg:title>${x(img.getAttribute('alt'))}</svg:title></draw:frame>`
   }
   const formula = (el) => {
@@ -266,7 +268,9 @@ export async function odt({ source, bib, css, images = (s) => s, titlePage = tru
     if (el.nodeType !== 1) return ''
     if (el.classList.contains('titlepage')) {
       const ps = [...el.querySelectorAll('p')]
-      return ps.map((q, i) => p((q.className === 'title' ? 'Title' : q.className === 'subtitle' ? 'Subtitle' : 'Title_20_Details') + (i === 0 ? '_first' : '') + (i === ps.length - 1 && ownTitlePage ? '_last' : ''), inline(q))).join('')
+      const logos = [...el.querySelectorAll('.logo')].map((i) => frame(i, textW, 0, parseFloat(i.style.width)))
+      const row = logos.length ? `<text:p text:style-name="${logos.length > 1 ? 'Logos' : 'Logo'}${ownTitlePage ? '_first' : ''}">${logos.join('<text:tab/>')}</text:p>` : ''
+      return row + ps.map((q, i) => p((q.className === 'title' ? 'Title' : q.className === 'subtitle' ? 'Subtitle' : 'Title_20_Details') + (i === 0 && !row ? '_first' : '') + (i === ps.length - 1 && ownTitlePage ? '_last' : ''), inline(q))).join('')
     }
     if (el.classList.contains('listhead')) { const nav = el.nextElementSibling; const out = index(nav, el.textContent); nav.remove(); return out }
     if (/^h[1-6]$/.test(tag)) {
@@ -329,16 +333,26 @@ export async function odt({ source, bib, css, images = (s) => s, titlePage = tru
   const tdS = flat(S.td, { hyphens: false })
   const thS = flat(S.th, { hyphens: false })
   const cellAligns = (n, d, s) => style(n, d, s) + style(n + '_right', d + ' right', { ...s, align: 'right' }) + style(n + '_center', d + ' center', { ...s, align: cen })
+  // The logo and the running text share one line, each at its own tab stop.
+  const badgeH = badge ? parseFloat(badge.style.height) : 0
+  const badgeInfo = badge && pics.get(badge.getAttribute('src'))
+  const badgeXml = badgeInfo ? frame(badge, textW, 0, (badgeH * badgeInfo.w) / badgeInfo.h) : ''
+  if (badgeXml && !P.header) P.header = { kind: 'none', align: 'center' }
   const field = (slot) => {
     const c = P[slot]
     if (!c) return ''
-    const inner = c.kind === 'page' ? '<text:page-number text:select-page="current">1</text:page-number>' + (c.total ? ' / <text:page-count>1</text:page-count>' : '') : '<text:chapter text:display="number-and-name" text:outline-level="1"/>'
-    return `<style:${slot}><text:p text:style-name="${slot === 'header' ? 'Header' : 'Footer'}">${inner}</text:p></style:${slot}>`
+    const inner = c.kind === 'none' ? '' : c.kind === 'page' ? '<text:page-number text:select-page="current">1</text:page-number>' + (c.total ? ' / <text:page-count>1</text:page-count>' : '') : '<text:chapter text:display="number-and-name" text:outline-level="1"/>'
+    const cells = { start: '', center: '', end: '' }
+    cells[c.align] = inner
+    if (slot === 'header' && badgeXml) cells[{ left: 'start', center: 'center', right: 'end' }[meta['logo-pages']]] = badgeXml
+    return `<style:${slot}><text:p text:style-name="${slot === 'header' ? 'Header' : 'Footer'}">${cells.start}<text:tab/>${cells.center}<text:tab/>${cells.end}</text:p></style:${slot}>`
   }
-  const hf = (slot) => style(slot === 'header' ? 'Header' : 'Footer', slot === 'header' ? 'Header' : 'Footer', flat(small(S.body, 0.85), { align: { start: 'left', center: cen, end: 'right' }[P[slot]?.align] || cen, italic: !!P[slot]?.italic, hyphens: false }))
+  const edgeTabs = `<style:tab-stops><style:tab-stop style:position="${textW / 2}mm" style:type="center"/><style:tab-stop style:position="${textW}mm" style:type="right"/></style:tab-stops>`
+  const hf = (slot) => style(slot === 'header' ? 'Header' : 'Footer', slot === 'header' ? 'Header' : 'Footer', flat(small(S.body, 0.85), { align: 'left', italic: !!P[slot]?.italic, hyphens: false })).replace(/(<style:paragraph-properties[^>]*)\/>/, `$1>${edgeTabs}</style:paragraph-properties>`)
+  const headH = badgeXml ? Math.max(12, badgeH + 4) : 12
   const gap = 8
-  const layout = (name, h, f) => `<style:page-layout style:name="${name}"><style:page-layout-properties fo:page-width="${P.w}mm" fo:page-height="${P.h}mm" style:print-orientation="${P.w > P.h ? 'landscape' : 'portrait'}" fo:margin-top="${P.margin[0] - (h ? 12 : 0)}mm" fo:margin-right="${P.margin[1]}mm" fo:margin-bottom="${P.margin[2] - (f ? 12 : 0)}mm" fo:margin-left="${P.margin[3]}mm"><style:footnote-sep style:width="0.5pt" style:distance-before-sep="2mm" style:distance-after-sep="2mm" style:line-style="solid" style:adjustment="left" style:rel-width="25%" style:color="#000000"/></style:page-layout-properties>` +
-    (h ? `<style:header-style><style:header-footer-properties fo:min-height="12mm" svg:height="12mm" fo:margin-bottom="${gap}mm" style:dynamic-spacing="false"/></style:header-style>` : '') +
+  const layout = (name, h, f) => `<style:page-layout style:name="${name}"><style:page-layout-properties fo:page-width="${P.w}mm" fo:page-height="${P.h}mm" style:print-orientation="${P.w > P.h ? 'landscape' : 'portrait'}" fo:margin-top="${Math.max(5, P.margin[0] - (h ? headH : 0))}mm" fo:margin-right="${P.margin[1]}mm" fo:margin-bottom="${P.margin[2] - (f ? 12 : 0)}mm" fo:margin-left="${P.margin[3]}mm"><style:footnote-sep style:width="0.5pt" style:distance-before-sep="2mm" style:distance-after-sep="2mm" style:line-style="solid" style:adjustment="left" style:rel-width="25%" style:color="#000000"/></style:page-layout-properties>` +
+    (h ? `<style:header-style><style:header-footer-properties fo:min-height="${headH}mm" svg:height="${headH}mm" fo:margin-bottom="${badgeXml ? 3 : gap}mm" style:dynamic-spacing="false"/></style:header-style>` : '') +
     (f ? `<style:footer-style><style:header-footer-properties fo:min-height="12mm" svg:height="12mm" fo:margin-top="${gap}mm" style:dynamic-spacing="false"/></style:footer-style>` : '') + '</style:page-layout>'
   const bullets = ['•', '–', '•', '–', '•', '–']
   const lvl = (l) => `<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" text:list-tab-stop-position="${l * 6}mm" fo:text-indent="-6mm" fo:margin-left="${l * 6}mm"/></style:list-level-properties>`
@@ -369,6 +383,8 @@ export async function odt({ source, bib, css, images = (s) => s, titlePage = tru
     outline + lists + '<text:notes-configuration text:note-class="footnote" style:num-format="1" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>' +
     `</office:styles><office:automatic-styles>${layout('Main', P.header, P.footer)}${layout('First', null, null)}</office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Main">${field('header')}${field('footer')}</style:master-page><style:master-page style:name="First_20_Page" style:display-name="First Page" style:page-layout-name="First" style:next-style-name="Standard"/></office:master-styles></office:document-styles>`
 
+  const logoTabs = `<style:tab-stops><style:tab-stop style:position="${textW}mm" style:type="right"/></style:tab-stops>`
+  for (const [n, a] of [['Logo', ownTitlePage ? 'center' : 'start'], ['Logos', 'start']]) for (const first of [false, true]) auto.push(`<style:style style:name="${n}${first ? '_first' : ''}" style:family="paragraph" style:parent-style-name="Standard"${first ? ' style:master-page-name="First_20_Page"' : ''}><style:paragraph-properties fo:text-align="${a}" fo:margin-bottom="10mm">${logoTabs}</style:paragraph-properties></style:style>`)
   const cellStyle = (n, b) => `<style:style style:name="${n}" style:family="table-cell"><style:table-cell-properties fo:padding="1mm" fo:padding-left="2.5mm" fo:padding-right="2.5mm" ${b}/></style:style>`
   const contentXml = `${XML}<office:document-content ${NS} office:version="1.3"><office:automatic-styles>${auto.join('')}` +
     cellStyle('Chead', 'fo:border-top="1pt solid #000000" fo:border-bottom="0.5pt solid #000000"') + cellStyle('Cmid', 'fo:border="none"') + cellStyle('Clast', 'fo:border-bottom="1pt solid #000000"') +
