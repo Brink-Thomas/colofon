@@ -121,6 +121,19 @@ Tick **Sync → Add a page for reading on a phone**. That puts the whole thesis 
 2. **Do this before sharing the address:** until you add a rule, anyone who has the `*.pages.dev` address can read your thesis. Protect it with Cloudflare Access by following *Enable Access on your \*.pages.dev domain* in the [Cloudflare documentation](https://developers.cloudflare.com/pages/platform/known-issues/). The simple switch in the project settings covers only the preview addresses.
 3. Allow your own e-mail address, and your supervisor's if you like. Then open the address in a private window to check that it asks for a login.
 
+### Comments from reviewers
+
+Reviewers can highlight and comment on that same page, on a phone or a computer. They sign in through Cloudflare Access, and their comments appear beside your text under that e-mail address.
+
+1. Do the steps above first, and allow your reviewers' e-mail addresses in the Access policy. *One-time PIN* lets them sign in with a code sent by e-mail, without an account.
+2. Open your page in a private window. Copy the whole address of the login page you land on, and paste it in Colofon under **Sync → Set up reviewing**.
+3. In Cloudflare, open your Pages project → **Settings → Variables and Secrets** and add a **secret** named `GITHUB_TOKEN`: a fine-grained token for only this repository, with *Contents: Read and write*.
+4. Press **Build the page again** under Sync. Reviewers can comment a minute or two later.
+
+New comments come in with every sync. Reply or press Resolve in Colofon, and the page follows. If the words a comment was about are gone, it moves to the chapter's title with those words quoted. Your own comments stay off the page, except replies to a reviewer, unless you tick *Also show my own comments on it*. Everyone you allow sees the comments of the other reviewers.
+
+How it works: Colofon adds `functions/_middleware.js` to your repository. It runs on Cloudflare for every request, checks the signature of the Access sign-in, and refuses everyone else, also on addresses you forgot to protect. Comments wait in `reviews/inbox.json` until Colofon has collected them.
+
 GitHub Pages also works (*Settings → Pages → main, /docs*), but makes the text public.
 
 `viewer.html` (in `dist/` after `npm run build`) opens Markdown files or a whole project folder on any device, without uploading them.
@@ -133,6 +146,7 @@ GitHub Pages also works (*Settings → Pages → main, /docs*), but makes the te
 npm test                       text, references, merging
 python3 tests/ui/ui.py         the interface, in Chromium
 python3 tests/ui/pages.py      page layout of long documents
+python3 tests/ui/review.py     the page for reviewers (needs wrangler)
 python3 tests/ui/desktop.py    the desktop app on Linux
 ```
 

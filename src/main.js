@@ -12,6 +12,9 @@ import { ALL_FONTS } from './fonts.js'
 import { printPage, webPage, MATH_CSS } from './export-html.js'
 import { odt, pageSetup } from './export-odt.js'
 import { GitHub, syncRepo, safePath } from './github.js'
+import { INBOX, GUARD, guardFile, readAccess } from './review/index.js'
+import { collect, remark } from './review/collect.js'
+import { newId, toMarkdown } from './schema.js'
 import { localImages, metaImages, isImage } from './images.js'
 import { diffWordsWithSpace } from 'diff'
 import * as zotero from './zotero.js'
@@ -1035,11 +1038,39 @@ async function github(cfg = gitCfg()) {
 }
 /** Which files on GitHub belong to this document. */
 function wanted(path) {
+  if (/^(functions|reviews)\//.test(path)) return false
   if (!P.project) return [P.chapters[0].name, P.names.css, P.names.bib, 'zotero.bib'].includes(path) || [...metaImages(P.meta), ...localImages(P.chapters[0].body)].includes(path)
   return path === CONFIG || path === 'style.css' || /^[^/]+\.bib$/.test(path) || (/\.(md|markdown|txt)$/i.test(path) && !/^(docs\/|README|LICEN[SC]E)/i.test(path)) || (isImage(path) && !path.startsWith('docs/'))
 }
+
+/* Comments from reviewers. The setting travels with the project, so it holds on every computer. */
+const reviewCfg = () => (P.project ? P.config?.review : gitCfg()?.review) || null
+function setReview(v) {
+  if (P.project) { P.config = { ...P.config, review: v }; P.touch('config') } else store.set(gitKey(), { ...gitCfg(), review: v })
+}
+/** Puts comments from the web page into the chapters. Returns the ids of those that are safely on disk. */
+async function takeIn(items, all) {
+  pull()
+  const raw = !source.hidden
+  const doc = (c) => (raw ? editor.parse(c.body) : c === P.chapter ? editor.state.doc : c.state ? c.state.doc : editor.parse(c.body))
+  const { steps, taken } = collect(P.chapters.map((c) => ({ name: c.name, doc: doc(c) })), items, newId, all)
+  for (const { name, tr } of steps) {
+    const c = P.chapters.find((k) => k.name === name)
+    const replay = (state) => { const t = state.tr; tr.steps.forEach((s) => t.step(s)); return t.setMeta('addToHistory', false) }
+    if (!raw && c === P.chapter) editor.view.dispatch(replay(editor.state))
+    else {
+      c.body = toMarkdown(tr.doc)
+      if (raw) { if (c === P.chapter) { const y = source.scrollTop; source.value = c.body; source.scrollTop = y } } else if (c.state) c.state = c.state.apply(replay(c.state))
+    }
+    c.words = null
+    P.touch(name)
+  }
+  await flush()
+  if (P.dirty.size) return []
+  return taken.filter((id) => { const x = items.find((k) => k.id === id), r = remark(x); return P.chapters.some((c) => c.body.includes(`${r.author} (${r.date})`)) })
+}
 let syncing = false, lastSync = 0
-const sync = async (quiet, name) => {
+const sync = async (quiet, name, always = !!name) => {
   const cfg = gitCfg()
   if (!cfg) { if (!quiet) openPanel('sync'); return }
   if (syncing) { if (!quiet) toast('Already syncing.'); return }
@@ -1054,13 +1085,41 @@ const sync = async (quiet, name) => {
     const local = [...Object.keys(P.files()), ...metaImages(P.meta), ...P.chapters.flatMap((c) => localImages(c.body))]
     const label = (r) => name || (r.sent.length + r.merged.length ? 'Update ' + [...r.sent, ...r.merged].slice(0, 3).join(', ') + (r.sent.length > 3 ? ` and ${r.sent.length - 3} more` : '') : 'Update web page')
     const io = { read: (n) => fs.readOr(join(p.dir, n)), write: (n, b) => fs.write(join(p.dir, n), b) }
-    const page = async () => webPage({ ...(await gather([...P.chapters.keys()])), comments: !!cfg.webComments })
-    const r = await syncRepo(gh, io, { local, wanted, known, message: label, always: !!name, extra: cfg.web ? { [WEB]: page } : {} })
+    const page = async () => webPage({ ...(await gather([...P.chapters.keys()])), comments: !!cfg.webComments, review: reviewCfg() && P.chapters.map((c) => c.name) })
+    const files = () => ({ ...(cfg.web || reviewCfg() ? { [WEB]: page } : {}), ...(reviewCfg() ? { [GUARD]: () => guardFile({ ...reviewCfg(), repo: cfg.repo, branch: cfg.branch }) } : {}) })
+    const r = await syncRepo(gh, io, { local, wanted, known, message: label, always, extra: files() })
     if (P !== p) return
-    store.set(gitKey(), { ...cfg, known })
+    let taken = cfg.taken || [], fresh = 0
+    const remember = () => store.set(gitKey(), { ...gitCfg(), known, taken })
+    remember()
     if (r.received.length || r.merged.length) { if (P.dirty.size || P.chapter.stale) await flush(); else await reload() }
+    if (reviewCfg() && r.remote[INBOX] && !r.again) {
+      const read = async (sha) => { try { return JSON.parse(dec(await gh.blob(sha))).items || [] } catch { return [] } }
+      const items = await read(r.remote[INBOX])
+      taken = taken.filter((id) => items.some((x) => x.id === id))
+      const open = items.filter((x) => !x.done && !taken.includes(x.id))
+      const got = open.length ? await takeIn(open, items) : []
+      fresh = got.length
+      taken.push(...got)
+      remember()
+      // The comments and the note that they were collected travel in one commit.
+      if (items.some((x) => !x.done && taken.includes(x.id))) {
+        const at = new Date().toISOString()
+        const inbox = async (remote) => {
+          if (!remote[INBOX]) return null
+          const all = JSON.parse(dec(await gh.blob(remote[INBOX]))).items || []
+          return JSON.stringify({ items: all.filter((x) => !x.done || Date.now() - Date.parse(x.done) < 172800000).map((x) => (!x.done && taken.includes(x.id) ? { ...x, done: at } : x)) }, null, 1)
+        }
+        const r2 = await syncRepo(gh, io, { local, wanted, known, message: () => `Collect ${fresh || 'review'} ${fresh === 1 ? 'comment' : 'comments'}`, always: true, extra: { [INBOX]: inbox, ...files() } })
+        remember()
+        r.conflicts.push(...r2.conflicts)
+        if (r2.received.length || r2.merged.length) { if (P.dirty.size || P.chapter.stale) await flush(); else await reload() }
+        if (r2.again) r.again = true
+      }
+    }
     setStatus('Saved and synced')
     if (r.conflicts.length) toast(`The same paragraph was changed on two computers. The other version is saved beside yours: ${r.conflicts.join(', ')}`)
+    else if (fresh) toast(fresh === 1 ? 'A new comment from a reviewer.' : `${fresh} new comments from reviewers.`)
     else if (name) toast(`Version “${name}” saved.`)
     else if (!quiet) toast(r.received.length ? `Synced. ${r.received.length} ${r.received.length === 1 ? 'file' : 'files'} updated here.` : 'Synced.')
     if (r.again) autoSync(5000)
@@ -1087,6 +1146,31 @@ async function connect(repoValue, tokenValue) {
 }
 const link = (url, text) => h('a', { href: url, onclick: (e) => { e.preventDefault(); openLink(url) } }, text)
 
+function reviewers(c) {
+  const v = reviewCfg()
+  const save = guard(async (next, text) => { setReview(next); await flush(); openPanel('sync'); setStatus('Syncing…'); await sync(true, null, true); toast(text) })
+  const host = 'https://dash.cloudflare.com/'
+  if (v) return [
+    h('h3', {}, 'Reviewers'),
+    h('label', { class: 'ck' }, h('input', { type: 'checkbox', checked: !!v.open, onchange: (e) => save({ ...v, open: e.target.checked }, e.target.checked ? 'Reviewers can comment again in a minute or two.' : 'Commenting is closed in a minute or two. The page stays readable.') }), h('span', {}, 'Reviewers can comment on the web page')),
+    h('p', { class: 'hint' }, 'Their comments appear beside your text at the next sync, with their e-mail address. Reply or resolve them here; the page follows. Everyone you invite sees these comments.'),
+    h('details', { class: 'hint' }, h('summary', {}, 'Page says comments are not set up?'), h('p', {}, 'In Cloudflare, open your Pages project, then Settings, Variables and Secrets. Add a secret named GITHUB_TOKEN with a GitHub token for only this repository (Contents: read and write). Then press the button below.')),
+    h('div', { class: 'row' }, h('button', { class: 'plain', onclick: () => save({ ...v }, 'The page is being built again. Give it a minute or two.') }, 'Build the page again'), h('button', { class: 'plain', onclick: guard(async () => { const got = await accessForm(v); if (got) await save({ ...v, ...got }, 'Saved. The page follows in a minute or two.') }) }, 'Change login…')),
+  ]
+  return [
+    h('h3', {}, 'Reviewers'),
+    h('p', {}, 'Let your supervisor highlight and comment on the web page, on a phone or a computer. They sign in with their e-mail address through Cloudflare Access.'),
+    h('div', { class: 'row' }, h('button', { class: 'plain', onclick: guard(async () => {
+      const got = await accessForm()
+      if (got) await save({ ...got, open: true }, 'Done here. Add the GITHUB_TOKEN secret in Cloudflare next.')
+    }) }, 'Set up reviewing…')),
+  ]
+  function accessForm(old) {
+    const f = h('textarea', { class: 'f', rows: 4, placeholder: 'https://yourteam.cloudflareaccess.com/cdn-cgi/access/login/…', spellcheck: false }, old ? `${old.team}.cloudflareaccess.com ${old.aud}` : '')
+    const box = h('div', {}, h('ol', { class: 'steps' }, h('li', {}, 'Protect your page with Cloudflare Access first, and allow the e-mail addresses of your reviewers. ', link(host, 'Open Cloudflare'), '.'), h('li', {}, 'Open your page in a private window. You land on Cloudflare’s login page.'), h('li', {}, 'Copy the whole address of that login page and paste it here.')), h('label', { class: 'fl' }, 'Address of the login page', f))
+    return ask('Who may comment', 'Colofon uses this to check that every visitor really signed in.', [['Cancel', null], ['Save', () => { const a = readAccess(f.value); if (!a) toast('That is not the login page’s address. It holds “cloudflareaccess.com” and a long code after “kid=”.'); return a }, true]], box)
+  }
+}
 function syncPanel() {
   if (!desktop) return h('p', {}, 'Sync works in the desktop app.')
   const c = gitCfg()
@@ -1098,8 +1182,9 @@ function syncPanel() {
       c.open && h('p', { class: 'warn' }, 'This repository is public: anyone can read your text, sources and comments. Make it private in its settings on GitHub.'),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(() => sync()) }, 'Sync now'), h('button', { class: 'plain', onclick: () => openPanel('versions') }, 'Versions')),
       h('h3', {}, 'When'), check('auto', 'Sync by itself after a pause in writing', c.auto),
-      h('h3', {}, 'Web page'), check('web', 'Add a page for reading on a phone', c.web), c.web && check('webComments', 'Show comments on it', c.webComments),
+      h('h3', {}, 'Web page'), reviewCfg() ? null : check('web', 'Add a page for reading on a phone', c.web), (c.web || reviewCfg()) && check('webComments', reviewCfg() ? 'Also show my own comments on it' : 'Show comments on it', c.webComments),
       h('p', { class: 'hint' }, `Saved as ${WEB} in the repository. It has no address until you publish it: use Cloudflare Pages with Access to keep it private, because GitHub Pages makes it public. The README has the steps.`),
+      ...reviewers(c),
       h('div', { class: 'row' }, h('button', { class: 'plain', onclick: () => { store.set(gitKey(), null); openPanel('sync'); toast('Disconnected. Your files stay here and on GitHub.') } }, 'Disconnect')),
     ]
   }
@@ -1264,4 +1349,4 @@ start().then(async () => {
   if (store.get('justUpdated')) { store.set('justUpdated', false); toast(`Colofon is now version ${update.VERSION}.`) }
   if (store.get('updateRepo') && Date.now() - store.get('updateChecked', 0) > 72e6) lookForUpdate().catch(() => {})
 })
-if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, get sheets() { return sheets } }
+if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, setReview, get sheets() { return sheets } }

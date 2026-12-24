@@ -1,6 +1,6 @@
 [package]
 name = "colofon"
-version = "0.3.1"
+version = "0.4.0"
 description = "Lightweight Markdown editor for long documents, styled with CSS"
 license = "MIT"
 edition = "2021"

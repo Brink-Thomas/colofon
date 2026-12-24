@@ -6,6 +6,7 @@ import { PROBE } from './pages.js'
 import { renderDocument, esc } from './render.js'
 import { fullCss, flatten, safeCss } from './themes.js'
 import { fontsFor } from './fonts.js'
+import { reviewCss, reviewJs } from './review/index.js'
 
 // Paged.js can mistake the line ends between blocks for content, and then leave headings alone at the foot of a page.
 const BLOCK = 'p|h[1-6]|ul|ol|li|figure|figcaption|table|thead|tbody|tr|t[hd]|blockquote|pre|div|nav|section|header|hr'
@@ -91,9 +92,14 @@ addEventListener('message', (e) => { if (e.data === 'print') print() })
 }
 
 /** One self-contained file that reads well on a phone. */
-export function webPage({ source, bib, css, images = (s) => s, comments = false, titlePage = true }) {
-  const { html, meta } = renderDocument(source, { bib, titlePage, notes: 'end', image: images, comments })
-  const styles = [fullCss(meta, css), webCss].join('\n')
+/** What reviewers wrote and what followed it. The author's own notes to self stay out of the page. */
+const forReviewers = (thread) => { const i = thread.findIndex((c) => c.author.includes('@')); return i < 0 ? null : thread.slice(i) }
+
+/** review: the names of the chapter files, for a page on which reviewers can comment */
+export function webPage({ source, bib, css, images = (s) => s, comments = false, titlePage = true, review = null }) {
+  const { html, meta } = renderDocument(source, { bib, titlePage, notes: 'end', image: images, comments: comments || (review && forReviewers), sections: review })
+  const styles = [fullCss(meta, css), webCss, review && reviewCss].filter(Boolean).join('\n')
+  if (review) return page(meta, fontsFor(styles, html) + MATH_CSS + styles, `<main class="doc">${html}</main><script>${reviewJs()}</script>`, '<meta name="robots" content="noindex">').replace('<html ', `<html data-built="${Date.now()}" `)
   return page(meta, fontsFor(styles, html) + MATH_CSS + styles, `<main class="doc">${html}</main>`, `<meta name="robots" content="noindex">` + (comments ? `<script>
 document.addEventListener('click', (e) => { const m = e.target.closest('mark.comment'); if (!m) return
   alert(JSON.parse(m.dataset.thread).map((c) => (c.author ? c.author + ': ' : '') + c.text).join('\\n\\n')) })

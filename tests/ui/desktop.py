@@ -176,6 +176,28 @@ try:
     d.find_element('xpath', "//dialog//button[.='Bring back that version']").click(); time.sleep(3)
     check('restore', open(A + '/02 two.md').read() == '# Twee\n\nVan buiten.\n', open(A + '/02 two.md').read())
     check('replaced text is kept', any('A versie' in G['blobs'][gfiles(c).get('02 two.md')].decode() or 'B versie' in G['blobs'][gfiles(c).get('02 two.md')].decode() for c in glog() if '02 two.md' in gfiles(c)))
+    # Comments from reviewers, left in the repository by the web page
+    panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync1.png')
+    d.find_element('xpath', "//button[.='Set up reviewing…']").click(); d.find_element('css selector', 'dialog textarea').send_keys('https://myteam.cloudflareaccess.com/cdn-cgi/access/login/x.pages.dev?kid=' + 'ab' * 32 + '&redirect_url=%2F&meta=eyJ'); d.save_screenshot('/tmp/desk/review.png')
+    d.find_element('xpath', "//dialog//button[.='Save']").click(); time.sleep(4)
+    fn = cloud_text('functions/_middleware.js'); check('guard is written', '"team":"myteam","aud":"' + 'ab' * 32 + '","repo":"me/thesis","branch":"main","open":true' in fn and json.load(open(A + '/colofon.json'))['review']['team'] == 'myteam', fn[:300])
+    check('page takes comments', 'data-ch="02 two.md"' in cloud_text('docs/index.html') and '/api/reviews' in cloud_text('docs/index.html'))
+    def post(*new):
+        old = json.loads(cloud_text('reviews/inbox.json'))['items'] if 'reviews/inbox.json' in gfiles() else []
+        tree = {**gfiles(), 'reviews/inbox.json': gblob(json.dumps({'items': old + list(new)}).encode())}; k = gid(tree); G['trees'][k] = tree; G['ref'] = gcommit(k, [G['ref']], '[CI Skip] Review')
+    it = lambda i, ch, q, text, **k: {'id': i, 'by': 'an@howest.be', 'at': '2026-12-24T10:00:00Z', 'chapter': ch, 'quote': q, 'before': '', 'after': '', 'text': text, **k}
+    post(it('1', '02 two.md', 'buiten', 'Waarom | zo?'), it('2', '01.md', 'Tekst', 'Eerste'), it('3', '01.md', 'bestaat niet', 'Kwijt'), it('4', '02 two.md', 'buiten', 'Antwoord', on='1'))
+    d.find_element('css selector', '.ProseMirror p').click(); d.find_element('css selector', '.ProseMirror').send_keys(Keys.END, ' Net getypt.')
+    run(d, "await colofon.sync()"); toastd = say(); time.sleep(.5); one, two = open(A + '/01.md').read(), open(A + '/02 two.md').read()
+    check('comments land in the chapters', two.count('{==buiten==}{>>an@howest.be (') == 1 and 'Waarom | zo?<<}{>>an@howest.be (' in two and 'Antwoord' in two and 'Net getypt.' in two and '{==Tekst==}' in one and 'On “bestaat niet”: Kwijt' in one, (one, two))
+    check('and it says so', '4 new comments' in toastd, toastd); d.save_screenshot('/tmp/desk/comments.png')
+    check('collected and pushed together', all(x.get('done') for x in json.loads(cloud_text('reviews/inbox.json'))['items']) and cloud_text('02 two.md') == two and '&quot;Waarom | zo?&quot;' in cloud_text('docs/index.html'))
+    n = len(glog()); run(d, "await colofon.sync()"); check('not twice', open(A + '/02 two.md').read() == two and len(glog()) == n)
+    post(it('5', '02 two.md', 'buiten', 'Nog een', on='1'), it('6', '02 two.md', 'Van', 'Los'))
+    run(d2, "await colofon.sync()"); b2 = open(B + '/My thesis/02 two.md').read(); check('the other computer collects too', 'Antwoord<<}{>>an@howest.be' in b2 and '{==Van==}' in b2 and not os.path.exists(B + '/My thesis/functions') and not os.path.exists(B + '/My thesis/reviews'), b2)
+    run(d, "await colofon.sync()"); check('and both agree', open(A + '/02 two.md').read() == b2 and b2.count('Nog een') == 1, open(A + '/02 two.md').read())
+    # Resolving here removes it from the page
+    run(d, "const c = colofon.P.chapters[1]; c.body = c.body.replace(/\\{==Van==\\}\\{>>.*?<<\\}/, 'Van'); c.state = null; colofon.P.touch(c.name); await colofon.P.save(); await colofon.sync()"); check('resolved means gone from the page', '&quot;Nog een&quot;' in cloud_text('docs/index.html') and '&quot;Los&quot;' not in cloud_text('docs/index.html') and 'Los' not in cloud_text('02 two.md'), cloud_text('02 two.md'))
     panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync.png')
     run(d, "colofon.setGit(null)"); panel(d, 'Sync'); time.sleep(.3); d.save_screenshot('/tmp/desk/sync0.png')
     d2.quit(); drv2.kill()

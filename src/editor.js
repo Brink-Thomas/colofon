@@ -468,6 +468,7 @@ export function createEditor(element, ctx) {
     onUpdate: () => ctx.changed(),
   })
   const parse = makeParser(editor.schema)
+  editor.parse = parse
   editor.load = (text) => {
     const doc = parse(text)
     // Fill the document without leaving the old file in the undo history.

@@ -119,7 +119,7 @@ export async function syncRepo(gh, io, { local, wanted, known, message, extra = 
     const head = await gh.head()
     const remote = head?.files || {}
     const push = {}, write = {}, next = {}, seen = {}
-    const result = { sent: [], received: [], merged: [], conflicts: [] }
+    const result = { sent: [], received: [], merged: [], conflicts: [], remote }
     for (const name of new Set([...local, ...Object.keys(remote).filter((p) => safePath(p) && (p in known || wanted(p)))])) {
       const mine = await io.read(name)
       const L = mine && (await blobSha(mine)), R = remote[name], B = known[name]
@@ -148,7 +148,7 @@ export async function syncRepo(gh, io, { local, wanted, known, message, extra = 
       }
     }
     if (Object.keys(push).length || always) {
-      for (const [name, make] of Object.entries(extra)) { const b = enc(await make()); if ((await blobSha(b)) !== remote[name]) push[name] = b }
+      for (const [name, make] of Object.entries(extra)) { const text = await make(remote); if (text == null) continue; const b = enc(text); if ((await blobSha(b)) !== remote[name]) push[name] = b }
       if (!head && !Object.keys(push).length) return result
       if (!(await gh.commit(head, push, message(result)))) continue // someone pushed first: look again
     }

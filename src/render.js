@@ -27,11 +27,12 @@ export function mathHTML(tex, display) {
  * source: the text of one file, or { meta, chapters: [text, …], include: [index, …] } for a project.
  * Chapters that are left out still count, so chapter 3 on its own is still chapter 3.
  * opts.notes: 'foot' (print: note sits inline and is floated) or 'end' (web: list at the end)
- * opts.comments: keep highlights and remarks
+ * opts.comments: keep highlights and remarks, or (thread) => the remarks to keep
+ * opts.sections: put each chapter in a <section> that carries its file name
  * opts.view: for the page view in the editor. Blocks carry their number (data-b), and lists cover the whole document
  * opts.image: (src) => string, maps image paths to something loadable
  */
-export function renderDocument(source, { bib = '', notes = 'end', comments = false, image = (s) => s, titlePage = true, view = false } = {}) {
+export function renderDocument(source, { bib = '', notes = 'end', comments = false, image = (s) => s, titlePage = true, view = false, sections = null } = {}) {
   const files = typeof source === 'string' ? [splitFrontMatter(source)] : source.chapters.map(splitFrontMatter)
   const meta = typeof source === 'string' ? files[0].meta : source.meta
   const included = (i) => !source.include || source.include.includes(i)
@@ -75,12 +76,15 @@ export function renderDocument(source, { bib = '', notes = 'end', comments = fal
     return `<sup class="fnref" id="fnref-${n}"><a href="#fn-${n}">${n}</a></sup>`
   }
   const threads = []
+  const marks = []
   r.comment_open = (t, i) => {
-    if (!comments) return ''
-    threads.push(t[i].meta.thread)
-    return `<mark class="comment" data-thread="${esc(JSON.stringify(t[i].meta.thread))}" data-n="${threads.length}">`
+    const thread = typeof comments === 'function' ? comments(t[i].meta.thread) : comments && t[i].meta.thread
+    marks.push(!!thread)
+    if (!thread) return ''
+    threads.push(thread)
+    return `<mark class="comment" data-thread="${esc(JSON.stringify(thread))}" data-n="${threads.length}">`
   }
-  r.comment_close = () => (comments ? '</mark>' : '')
+  r.comment_close = () => (marks.pop() ? '</mark>' : '')
   r.directive = (t, i) => (t[i].info === 'pagebreak' ? `<div class="pagebreak"${at(t[i])}></div>\n` : `<!--${t[i].info}${view ? ':' + t[i].attrGet('data-b') : ''}-->`)
   if (view) for (const k of ['fence', 'code_block']) { const was = r[k]; r[k] = (t, i, o, e, s) => { const n = at(t[i]); t[i].attrs = null; return was(t, i, o, e, s).replace('<pre', '<pre' + n) } }
   r.image = (t, i) => `<img src="${esc(image(t[i].attrGet('src')))}" alt="${esc(R.renderInlineAsText(t[i].children, md.options, env))}">`
@@ -137,7 +141,7 @@ export function renderDocument(source, { bib = '', notes = 'end', comments = fal
     const was = [toc, figs, tabs, footnotes, threads].map((a) => [a, a.length])
     const start = { heads: [...counters], figures: nFig, tables: nTab }
     const out = inner(c.tokens)
-    if (included(i)) html += out + '\n'
+    if (included(i)) html += sections ? `<section data-ch="${esc(sections[i])}">${out}</section>\n` : out + '\n'
     else was.forEach(([a, n]) => { if (!(view && a !== footnotes && a !== threads)) a.length = n })
     return start
   })
