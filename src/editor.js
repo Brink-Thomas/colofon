@@ -343,17 +343,16 @@ function blockHandle(editor, scroller, ctx) {
   const btn = h('button', { class: 'handle', type: 'button', draggable: 'true', title: 'Drag to move, click for options', 'aria-label': 'Block options', hidden: true }, icon('grip'))
   scroller.append(btn)
   let pos = null
-  const find = (y) => {
+  const find = (y, x) => {
     const box = editor.view.dom.getBoundingClientRect()
     for (const el of editor.view.dom.children) {
-      if (el.classList.contains('sheetgap')) continue
       const r = el.getBoundingClientRect()
-      if (y >= r.top - 4 && y <= r.bottom + 4) return { el, r, box }
+      if (y >= r.top - 4 && y <= r.bottom + 4 && (!scroller.classList.contains('paper') || (x >= r.left - 44 && x <= r.right + 8))) return { el, r, box: scroller.classList.contains('paper') ? r : box }
     }
   }
   scroller.addEventListener('mousemove', (e) => {
     if (btn.contains(e.target) || e.buttons) return
-    const hit = editor.isEditable && !editor.view.dom.hidden && find(e.clientY)
+    const hit = editor.isEditable && !editor.view.dom.hidden && find(e.clientY, e.clientX)
     if (!hit) { btn.hidden = true; return }
     try { const p = editor.view.posAtDOM(hit.el, 0); const $p = editor.state.doc.resolve(p); pos = $p.depth ? $p.before(1) : p } catch { return }
     if (!editor.state.doc.nodeAt(pos)) return

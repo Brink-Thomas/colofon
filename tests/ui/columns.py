@@ -63,13 +63,6 @@ async def main():
         check('columns, then the next page, then a page break', r and [h[1] for h in r['heads']] == [0, 0, 0, 1, 2] and len({h[2] for h in r['heads'][:3]}) == 3 and not r['hidden'], r)
         r = await lay('single', '', 'w0x\n\n\\newcolumn\n\nw1x\n'); check('without columns it starts a new page', r and r['pages'] == 2 and r['seen'] == ['w0x', 'w1x'] and not r['hidden'], r)
         html = await ed.evaluate("async () => { const g = await colofon.gather([0]); g.css = '.doc { --font-body: Ubuntu }'; return [colofon.printPage(g).includes(\"font-family:'Ubuntu'\"), colofon.printPage({ ...g, css: '' }).includes(\"font-family:'Ubuntu'\")] }"); check('Ubuntu travels only when used', html == [True, False], html)
-        # Writing: page view says what it can't show
-        k = ed.keyboard; css = "async (c) => { colofon.P.css = c; colofon.show(colofon.P, true) }"
-        await ed.evaluate(css, ''); await k.press('Control+Alt+p'); await ed.wait_for_selector('.sheetgap', timeout=15000); check('no note without columns', not await ed.is_visible('#colnote'))
-        await ed.evaluate(css, C3); await ed.wait_for_timeout(1500); check('page view explains itself', await ed.is_visible('#colnote') and await ed.locator('.sheetgap').count() == 0); await ed.screenshot(path=OUT + '/note.png')
-        await ed.click('#colnote button'); await ed.wait_for_function("/^\\d+ page/.test(document.querySelector('#preview header span')?.textContent)", timeout=30000); check('and opens the preview', True); await ed.screenshot(path=OUT + '/preview.png'); await k.press('Escape')
-        await ed.evaluate(css, ''); await ed.wait_for_selector('.sheetgap', timeout=15000); check('sheets come back', not await ed.is_visible('#colnote'))
-        await ed.evaluate(css, C3); await ed.click('#foot >> text=/Pages|Continuous/'); check('note leaves with page view', not await ed.is_visible('#colnote'))
         # Paste, with real keys
         await ed.close(); cx = await b.new_context(permissions=['clipboard-read', 'clipboard-write']); pg = await cx.new_page(); pg.on('pageerror', lambda e: check('page error', False, e)); await pg.goto(URL); await pg.wait_for_timeout(600); k = pg.keyboard
         async def paste(start, text, keys='Control+v'):

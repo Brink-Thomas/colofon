@@ -55,7 +55,7 @@ export function renderDocument(source, { bib = '', notes = 'end', comments = fal
     const tokens = md.parse(f.body, e)
     counting = view || included(i)
     walk(tokens)
-    if (view) tokens.filter((t) => t.level === 0 && t.nesting >= 0).forEach((t, n) => { t.attrSet('data-b', n) })
+    if (view) tokens.filter((t) => t.level === 0 && t.nesting >= 0 && t.type !== 'inline').forEach((t, n) => { t.attrSet('data-b', i + '.' + n) })
     return { tokens, env: e }
   })
   refs.collect(cites)
@@ -154,11 +154,11 @@ export function renderDocument(source, { bib = '', notes = 'end', comments = fal
     lot: () => `<h1 class="listhead unnumbered">${L.lot}</h1>` + list(tabs.map((f) => `<p class="toc-1"><a href="#${f.id}"><span class="secnum">${f.n}</span> <span class="t">${f.html}</span></a></p>`), 'toc lot'),
     bib: () => `<section class="references"><h1 class="unnumbered" id="references">${L.bib}</h1>${refs.listHTML()}</section>\n`,
   }
-  const hasBib = /<!--bib(:\d+)?-->/.test(html)
+  const hasBib = /<!--bib(:[\d.]+)?-->/.test(html)
   if (refs.cited.length || hasBib) toc.push({ level: 1, id: 'references', num: '', html: L.bib })
-  if (!hasBib && refs.cited.length && !view) html += '<!--bib-->'
+  if (!hasBib && refs.cited.length && (!view || included(files.length - 1))) html += '<!--bib-->'
   const hasNotes = notes === 'end' && footnotes.length
-  html = html.replace(/<!--(toc|lof|lot|bib)(?::(\d+))?-->/g, (_, k, n) => (n ? parts[k]().replace(/<(h1 class="listhead|nav|section)/g, `<$1`).replace(/<(h1|nav|section)(?= class="(?:listhead|toc|references))/g, `<$1 data-b="${n}"`) : parts[k]()))
+  html = html.replace(/<!--(toc|lof|lot|bib)(?::([\d.]+))?-->/g, (_, k, n) => (n ? parts[k]().replace(/<(h1 class="listhead|nav|section)/g, `<$1`).replace(/<(h1|nav|section)(?= class="(?:listhead|toc|references))/g, `<$1 data-b="${n}"`) : parts[k]()))
 
   if (hasNotes)
     html += `<section class="notes"><h2 class="unnumbered">${L.notes}</h2><ol>${footnotes.map((f, i) => `<li id="fn-${i + 1}">${f} <a class="back" href="#fnref-${i + 1}" aria-label="Back">↩</a></li>`).join('')}</ol></section>`

@@ -132,8 +132,8 @@ try:
     run(d, "dispatchEvent(new Event('focus')); await new Promise(r=>setTimeout(r,1500))")
     check('picks up outside changes', run(d, "return colofon.P.chapters[1].body") == '# Twee\n\nVan buiten.\n')
     # Page view in the desktop app's own browser engine
-    run(d, "document.querySelector('#foot button[aria-pressed]').click(); for (let i = 0; i < 80 && !document.querySelector('.sheetgap.last'); i++) await new Promise(r => setTimeout(r, 200)); await new Promise(r => setTimeout(r, 500))")
-    check('page view with the logo from the folder', run(d, "return document.querySelectorAll('.sheetgap').length >= 2 && document.querySelector('.cover .logo').naturalWidth === 200")); d.save_screenshot('/tmp/desk/pages.png')
+    run(d, "document.querySelector('#foot button[aria-pressed]').click(); for (let i = 0; i < 80 && !(colofon.sheets.idle && colofon.sheets.resting); i++) await new Promise(r => setTimeout(r, 200)); await new Promise(r => setTimeout(r, 500))")
+    r = run(d, "return [colofon.sheets.pages.length, Math.max(...colofon.sheets.where().flatMap(x => [Math.abs(x.now.x - x.x), Math.abs(x.now.y - x.y)])), document.querySelector('.paperframe').srcdoc.includes('class=\"logo\" src=\"data:')]"); check('page view with the logo from the folder', r[0] >= 2 and r[1] < 1 and r[2], r); d.save_screenshot('/tmp/desk/pages.png')
     run(d, "document.querySelector('#foot button[aria-pressed=true]').click()")
     # Exports through the native side
     for inc, name in (([0, 1], 'all'), ([1], 'ch2')):

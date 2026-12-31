@@ -2,7 +2,7 @@ import paged from '../node_modules/pagedjs/dist/paged.polyfill.min.js?raw'
 import mathCss from 'temml/dist/Temml-Local.css?raw'
 import printCss from './print.css?raw'
 import webCss from './web.css?raw'
-import { PROBE } from './pages.js'
+import { PROBE, viewCss } from './pages.js'
 import { renderDocument, esc } from './render.js'
 import { fullCss, flatten, safeCss } from './themes.js'
 import { fontsFor } from './fonts.js'
@@ -40,7 +40,7 @@ function group(html, chaptersBreak) {
 // Keep Temml's layout rules, drop the font files it would try to load from disk.
 export const MATH_CSS = mathCss.replace(/@font-face\s*\{[^}]*\}/g, '').replace(/font-family:\s*"Cambria Math"[^;]*;/, '')
 
-const breaksChapters = (css) => /\.doc h1[^{}]*\{[^}]*break-before:\s*page/.test(css.replace(/\/\*[\s\S]*?\*\//g, ''))
+export const breaksChapters = (css) => /\.doc h1[^{}]*\{[^}]*break-before:\s*page/.test(css.replace(/\/\*[\s\S]*?\*\//g, ''))
 const page = (meta, css, body, extra = '') => `<!doctype html>
 <html lang="${esc(meta.lang || 'en')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(meta.title || 'Document')}</title>${meta.author ? `<meta name="author" content="${esc(meta.author)}">` : ''}
@@ -53,10 +53,14 @@ const SCREEN = `@media screen {
   .pagedjs_page { background: #fff; box-shadow: 0 1px 3px #0003, 0 8px 24px #0001; flex: none; }
 }`
 
-/** A page that lays itself out as sheets of paper. Used for the preview and for the PDF. */
+/**
+ * A page that lays itself out as sheets of paper. Used for the preview, the PDF and the page view.
+ * view: { chapter, blank } for the page view: the chapter being edited, and empty sheets in front.
+ */
 export function printPage({ source, bib, css, images = (s) => s, comments = false, titlePage = true, view = false }) {
-  const { html, meta } = renderDocument(source, { bib, titlePage, notes: 'foot', image: images, comments, view })
-  const styles = flatten(fullCss(meta, css, printCss) + (titlePage && (meta.title || meta.logo) && meta['logo-pages'] ? `\n@page :first { @top-${meta['logo-pages']} { content: none; } }` : ''))
+  let { html, meta } = renderDocument(source, { bib, titlePage, notes: 'foot', image: images, comments, view: !!view })
+  if (view?.blank) html = '<div class="viewblank">&nbsp;</div>'.repeat(view.blank) + html
+  const styles = flatten(fullCss(meta, css, printCss + (view ? '\n.doc .viewblank { break-after: page; }' : '')) + (titlePage && (meta.title || meta.logo) && meta['logo-pages'] ? `\n@page :first { @top-${meta['logo-pages']} { content: none; } }` : ''))
   // The stylesheet goes to Paged.js as one <style>; the fonts stay outside, so it need not parse them.
   const boot = `<script>
 window.PagedConfig = { auto: false }
@@ -88,7 +92,7 @@ addEventListener('DOMContentLoaded', async () => {
 })
 addEventListener('message', (e) => { if (e.data === 'print') print() })
 </script>`
-  const fonts = `<style data-pagedjs-ignore>${fontsFor(styles, html)}\n${MATH_CSS}${SCREEN}${BREAKS}${columnsOf(styles) > 1 ? COLUMNS : ''}</style>`
+  const fonts = `<style data-pagedjs-ignore>${fontsFor(styles, html)}\n${MATH_CSS}${SCREEN}${BREAKS}${columnsOf(styles) > 1 ? COLUMNS : ''}${view ? viewCss(view.chapter) : ''}</style>`
   return page(meta, styles, `<main class="doc">${tighten(group(html, breaksChapters(styles)))}</main>`, fonts + boot).replace('<html ', '<html data-autoprint="0" ')
 }
 

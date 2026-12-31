@@ -28,7 +28,7 @@ Documents and settings are never touched. If an update does not start, Colofon g
 ## Every day
 
 - The ring in the toolbar counts today's words against your daily goal. Click it for your streak and the last two weeks. Deleted words are subtracted.
-- `Ctrl+Alt+P`, or *Continuous* in the status bar, switches to page view: sheets with the margins, page numbers and footnotes of the PDF.
+- `Ctrl+Alt+P`, or *Continuous* in the status bar, switches to page view: the pages of the PDF themselves, on which you can write. While you type, the editor shows the text; when you pause, the pages are laid out again.
 - `Ctrl+J` is focus mode: only the paragraph you are writing stays bright.
 - **View → Typewriter mode** keeps the line you write at the same height.
 - The clock starts 25 minutes of writing, then suggests a break.
@@ -68,7 +68,11 @@ Put this in your CSS. Colofon works out the height from `@page` by itself:
       .doc p { break-inside: avoid; }   /* keeps a verse in one piece */
     }
 
-Columns show in the preview and the PDF. Page view can't show them and says so. ODT files keep one column and leave out `\newcolumn`.
+Columns show in page view, the preview and the PDF. ODT files keep one column and leave out `\newcolumn`.
+
+## Templates
+
+**File → New from a template…** has a thesis, a paper in two columns, a report, a song sheet, a course summary, minutes and a letter, with example text in English or Dutch. *Create document* starts a new one. *Use only the style* gives the document you have open the look of that template and keeps your text.
 
 ## A project is a folder
 
@@ -165,6 +169,8 @@ npm test                       text, references, merging
 python3 tests/ui/ui.py         the interface, in Chromium
 python3 tests/ui/pages.py      page layout of long documents
 python3 tests/ui/columns.py    text in columns, and pasting
+python3 tests/ui/view.py       page view against the export, word by word and as pictures
+python3 tests/ui/templates.py  the ready-made templates
 python3 tests/ui/review.py     the page for reviewers (needs wrangler)
 python3 tests/ui/desktop.py    the desktop app on Linux
 ```

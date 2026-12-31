@@ -4,18 +4,18 @@ import { h, icon, menu, popover, toast, ask } from './ui.js'
 import { createEditor, refreshViews, commentRanges, addComment, setThread, insertBlock } from './editor.js'
 import { desktop, store, fs, join, dirOf, baseOf, pickOpen, pickSave, pickFolder, pickBrowser, download, openLink, native, bytesToB64, http, dec, enc } from './platform.js'
 import { Project, CONFIG, openPath, loadProject, loadSingle, newSingle, newThesis, split, sample, headingOf, chapterFile, keepDraft, draft, dropDraft } from './project.js'
-import { renderDocument, titleHTML, isOn, LABELS } from './render.js'
+import { renderDocument, isOn, LABELS } from './render.js'
 import { createPages, printRules } from './pages.js'
 import { parseBib, detex, Bibliography } from './bib.js'
 import { THEMES, DOC_CSS, TEMPLATE, themeCss, fullCss, docVars, safeCss, flatten } from './themes.js'
 import { ALL_FONTS } from './fonts.js'
-import { printPage, webPage, MATH_CSS } from './export-html.js'
+import { printPage, webPage, breaksChapters, MATH_CSS } from './export-html.js'
 import { odt, pageSetup } from './export-odt.js'
 import { GitHub, syncRepo, safePath, editFile, putInReview, mergeText, mergeConfig } from './github.js'
-import { columnsOf } from './columns.js'
 import { INBOX, tidyInbox, GUARD, guardFile, readAccess } from './review/index.js'
 import { collect, remark } from './review/collect.js'
 import { newId, toMarkdown } from './schema.js'
+import { TEMPLATES } from './templates.js'
 import { localImages, metaImages, isImage } from './images.js'
 import { diffWordsWithSpace } from 'diff'
 import * as zotero from './zotero.js'
@@ -139,7 +139,7 @@ const guard = (fn) => async (...a) => { try { return await fn(...a) } catch (e) 
 function show(p, keepScroll) {
   const top = desk.scrollTop
   P = p
-  sheets?.set(onSheets())
+  sheets?.set(showPages())
   P.counted = null
   if (finding) { finding = null; $('find').value = '' }
   sourceMode(false)
@@ -172,7 +172,7 @@ function select(i, heading) {
     P.chapter.state = editor.state
     P.active = i
     if (!source.hidden) { source.value = P.chapter.body; refreshModel() } else loadChapter()
-    desk.scrollTop = 0
+    desk.scrollTop = sheets?.start ? Math.max(0, sheets.start - 40) : 0
   }
   if (heading != null) {
     const el = [...editor.view.dom.querySelectorAll(':scope > :is(h1,h2,h3,h4,h5,h6)')][heading]
@@ -200,6 +200,7 @@ const cmd = {
     show(newThesis({ title: f.title.value.trim() || 'Untitled thesis', author: f.author.value.trim(), lang: lang.value }))
     if (desktop) await saveAs()
   }),
+  template: guard(() => templateDialog()),
   open: guard(async () => {
     if (!(await leave())) return
     if (desktop) {
@@ -430,41 +431,80 @@ function headingList() {
 
 const PANELS = () => [['details', 'Document'], ['sources', 'Sources'], ['style', 'Style'], ...(desktop ? [['versions', 'Versions'], ['sync', 'Sync']] : [])]
 const fileMenu = () => [
-  ['New thesis project…', cmd.newProject], ['New single file', cmd.newSingle], ['Open…', cmd.open, false, 'Ctrl O'], desktop && ['Open from GitHub…', guard(openGitHub)], desktop && gitCfg() && draftsCfg() && ['Put in review…', putInReviewNow], null,
+  ['New from a template…', cmd.template], ['New thesis project…', cmd.newProject], ['New single file', cmd.newSingle], ['Open…', cmd.open, false, 'Ctrl O'], desktop && ['Open from GitHub…', guard(openGitHub)], desktop && gitCfg() && draftsCfg() && ['Put in review…', putInReviewNow], null,
   ['Save', cmd.save, false, 'Ctrl S'], desktop && ['Save as…', cmd.saveAs], !P.project && ['Split into chapters…', cmd.split], ['Export…', () => exportDialog(), false, 'Ctrl P'], null,
   ['Open the sample thesis', guard(async () => { if (await leave()) { const p = sample(); p.pristine = true; show(p) } })], desktop && ['Update Colofon…', updateDialog],
 ]
+/* Templates, each shown as its real first page */
+async function templateDialog(want = 'thesis') {
+  let lang = /^nl/.test(P.meta.lang || '') ? 'nl' : 'en'
+  let chosen = TEMPLATES.find((t) => t.id === want) || TEMPLATES[0]
+  const grid = h('div', { class: 'tpls', role: 'radiogroup', 'aria-label': 'Templates' })
+  const mark = () => grid.querySelectorAll('button').forEach((b) => { const on = b.dataset.id === chosen.id; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1 })
+  let round = 0
+  const fill = async () => {
+    const me = ++round
+    const cards = TEMPLATES.map((t) => {
+      const pic = h('span', { class: 'pic' })
+      const b = h('button', { type: 'button', role: 'radio', 'data-id': t.id, onclick: () => { chosen = t; mark() }, ondblclick: () => { chosen = t; grid.closest('dialog').querySelector('.primary').click() } }, pic, h('b', {}, t.name), h('span', { class: 'when' }, t.about))
+      return [t, pic, b]
+    })
+    grid.replaceChildren(...cards.map(([, , b]) => b))
+    mark()
+    // One after the other, so the window stays quick.
+    for (const [t, pic] of cards) {
+      const p = t.make(lang)
+      const s = pageSetup(fullCss(p.meta, p.css)), w = (s.w / 25.4) * 96, k = Math.min(132 / w, 168 / ((s.h / 25.4) * 96))
+      const f = h('iframe', { sandbox: 'allow-scripts', tabindex: '-1', 'aria-hidden': 'true', title: t.name })
+      f.style.cssText = `width:${w}px;height:${(s.h / 25.4) * 96}px;transform:scale(${k})`
+      pic.style.cssText = `width:${w * k}px;height:${(s.h / 25.4) * 96 * k}px`
+      pic.append(f)
+      await new Promise((done) => {
+        const on = (e) => { if (e.source === f.contentWindow && e.data?.colofon) { removeEventListener('message', on); f.classList.add('on'); done() } }
+        addEventListener('message', on)
+        setTimeout(() => { removeEventListener('message', on); done() }, 8000)
+        f.srcdoc = printPage({ source: p.source, bib: '', css: p.css, titlePage: true }).replace('</head>', '<style data-pagedjs-ignore>html{overflow:hidden}body{background:#fff!important}.pagedjs_pages{padding:0!important;gap:0!important;align-items:flex-start!important}.pagedjs_page{box-shadow:none!important}</style></head>')
+      })
+      if (me !== round || !grid.isConnected) return
+    }
+  }
+  grid.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); chosen = TEMPLATES[(TEMPLATES.indexOf(chosen) + d + TEMPLATES.length) % TEMPLATES.length]; mark(); grid.querySelector('[aria-checked=true]').focus() })
+  const language = h('select', { class: 'f', onchange: (e) => { lang = e.target.value; fill() } }, [['en', 'English'], ['nl', 'Nederlands']].map(([v, l]) => h('option', { value: v, selected: v === lang }, l)))
+  setTimeout(fill)
+  const what = await ask('Templates', null, [['Cancel', null], ['Use only the style', 'style'], ['Create document', 'new', true]], h('div', { class: 'tplbox' }, grid, h('label', { class: 'fl' }, 'Language of the example text', language)))
+  round++
+  if (!what) return
+  const p = chosen.make(lang)
+  if (what === 'style') {
+    if ((P.css.trim() || THEMES[P.meta.theme]?.[1] !== THEMES[p.meta.theme]?.[1]) && !(await ask(`Use the style of “${chosen.name}”?`, P.css.trim() ? 'It replaces the theme and your own CSS in this document. Your text stays as it is.' : 'It replaces the theme of this document. Your text stays as it is.', [['Cancel', null], ['Use this style', true, true]]))) return
+    P.css = p.css
+    touch('css')
+    setMeta('theme', p.meta.theme || 'thesis')
+    applyStyle()
+    if (!$('panel').hidden) openPanel($('panel').dataset.name)
+    return toast(`This document now has the style of “${chosen.name}”.`)
+  }
+  if (!(await leave())) return
+  p.pristine = true
+  show(p)
+  if (desktop && p.project) await saveAs()
+  editor.commands.focus('start')
+}
 /* Page view */
-let sheets = null
+let sheets = null, caret = null
 const showPages = () => !!store.get('pages') && innerWidth > 760
-// One flow of text can't be cut into columns and sheets while you type, so a style with columns stays continuous.
-const columns = () => columnsOf(fullCss(P.meta, P.css))
-const onSheets = () => showPages() && columns() < 2
-const columnNote = h('div', { id: 'colnote', role: 'note', hidden: true }, h('span', {}, 'This style sets the text in columns. You can see those in the preview, not while you write.'), h('button', { class: 'lnk', onclick: () => preview(P.project ? [P.active] : undefined) }, 'Open the preview'))
-const togglePages = () => { store.set('pages', !store.get('pages')); if (!source.hidden) sourceMode(false); applyStyle(); drawFoot(); drawComments(); if (columnNote.hidden) toast(showPages() ? 'Page view: sheets as they will be printed.' : 'One continuous text.') }
+const togglePages = () => { store.set('pages', !store.get('pages')); if (!source.hidden) sourceMode(false); applyStyle(); drawFoot(); drawComments(); toast(showPages() ? 'Page view: sheets as they will be printed.' : 'One continuous text.') }
 function makeSheets() {
-  const edge = (s, side, no) => {
-    const slot = side === 'top' ? s.header : s.footer
-    const cell = { start: '', center: '', end: '' }
-    if (slot) cell[slot.align] = slot.kind === 'page' ? String(no) + (slot.total ? ' / …' : '') : (isOn(P.meta.numbered, false) && /^# /m.test(P.chapter.body) && !/^# .*\{(-|\.unnumbered)\}\s*$/m.test(P.chapter.body) ? (model?.chapters[P.active].heads[0] ?? 0) + 1 + ' ' : '') + headingOf(P.chapter.body)
-    if (side === 'top' && P.meta.logo && P.meta['logo-pages']) { const img = h('img', { alt: '' }); imageUrl(P.meta.logo).then((u) => { img.src = u }); img.style.height = (parseFloat(P.meta['logo-pages-height']) || 12) + 'mm'; cell[{ left: 'start', center: 'center', right: 'end' }[P.meta['logo-pages']]] = img }
-    return h('span', { class: 'edge ' + side + (slot?.italic ? ' it' : '') }, h('span', {}, cell.start), h('span', {}, cell.center), h('span', {}, cell.end))
-  }
-  const title = () => {
-    if (!P.meta.title && !P.meta.logo) return null
-    const t = document.createElement('template')
-    t.innerHTML = titleHTML(P.meta)
-    const el = t.content.firstElementChild
-    el.title = 'Change this under Document'
-    el.onclick = () => openPanel('details')
-    el.querySelectorAll('img').forEach((i) => { const src = i.getAttribute('src'); i.removeAttribute('src'); imageUrl(src).then((u) => { i.src = u }) })
-    return el
-  }
   sheets = createPages({
-    editor, desk, sheet: $('sheet'), edge, title,
+    editor, desk, sheet: $('sheet'),
     setup: () => pageSetup(fullCss(P.meta, P.css)),
     ready: () => ({ index: P.active, chapters: P.chapters }),
-    html: async (i) => printPage({ ...(await gather([i], true)), titlePage: false, view: true }),
+    // Chapters that don't start on a new page share their sheets, so then all of them are shown.
+    whole: () => P.chapters.length > 1 && !(breaksChapters(fullCss(P.meta, P.css)) && P.chapters.every((c, i) => !i || /^\s*# /.test(c.body))),
+    html: async (include, blank) => printPage({ ...(await gather(include, true)), titlePage: include.includes(0), view: { chapter: P.active, blank } }),
+    moved: () => { caret?.draw(); drawComments() },
+    open: (what) => { if (what === 'title') { openPanel('details'); return true } const y = desk.scrollTop; select(what); desk.scrollTop = y; editor.commands.focus(null, { scrollIntoView: false }) },
+    busyWith: () => app.classList.contains('focusing'),
   })
 }
 const look = () => store.get('look', 'system')
@@ -480,7 +520,7 @@ function applyLook() {
 const setAccent = (k) => { store.set('accent', k); applyLook(); drawTools() }
 const typewriter = () => !!store.get('typewriter')
 const toggleTypewriter = () => { store.set('typewriter', !typewriter()); applyLook(); toast(typewriter() ? 'Typewriter mode: the line you write stays in place.' : 'Typewriter mode is off.'); editor.commands.focus() }
-const toggleFocus = () => { const on = app.classList.toggle('focusing'); if (on) { $('panel').hidden = true; toast('Focus mode. Press Ctrl+J or Esc to leave.') } drawComments(); editor.commands.focus(undefined, { scrollIntoView: true }) }
+const toggleFocus = () => { const on = app.classList.toggle('focusing'); if (on) { $('panel').hidden = true; toast('Focus mode. Press Ctrl+J or Esc to leave.') } sheets.refresh(); drawComments(); editor.commands.focus(undefined, { scrollIntoView: true }) }
 const viewMenu = () => [
   ['Page view', togglePages, showPages(), 'Ctrl Alt P'], ['Focus mode', toggleFocus, app.classList.contains('focusing'), 'Ctrl J'], ['Typewriter mode', toggleTypewriter, typewriter()], [source.hidden ? 'Show Markdown source' : 'Show finished text', () => sourceMode(source.hidden), false, 'Ctrl /'], null,
   ['Light', () => setLook('light'), look() === 'light'], ['Dark', () => setLook('dark'), look() === 'dark'], ['Same as computer', () => setLook('system'), look() === 'system'], null,
@@ -668,11 +708,13 @@ function detailsPanel() {
 }
 
 /* Style */
+// On paper the text sits in main.doc; in the editor in .doc.
+const onPaper = (css) => css.replace(/\bmain\.doc(?=\s*[>+~]|\s+[^\s{,])/g, '.doc')
 function applyStyle() {
   const own = [themeCss(P.meta), safeCss(P.css)].join('\n')
-  docStyle.textContent = [DOC_CSS, own, onSheets() ? printRules(own.replace(/\/\*[^]*?\*\//g, '')) : '', docVars(P.meta)].join('\n')
-  columnNote.hidden = !showPages() || columns() < 2
-  if (sheets && sheets.on !== onSheets()) sheets.set(onSheets())
+  if (editor) editor.view.dom.lang = P.meta.lang || 'en' // hyphens and spelling
+  docStyle.textContent = [DOC_CSS, own, showPages() ? onPaper(printRules(own.replace(/\/\*[^]*?\*\//g, ''))) : '', docVars(P.meta)].join('\n')
+  if (sheets && sheets.on !== showPages()) sheets.set(showPages())
   else sheets?.reset(true)
 }
 const varOf = (css, k) => new RegExp(`\\.doc\\s*\\{[^}]*?${k}\\s*:\\s*([^;}]+)`).exec(css)?.[1].trim()
@@ -1423,7 +1465,6 @@ async function compare(v, c) {
 
 /* ---------- Start ---------- */
 
-desk.before(columnNote)
 editor = createEditor($('sheet'), ctx)
 editor.on('selectionUpdate', () => {
   const m = editor.state.selection.$from.marks().find((k) => k.type.name === 'comment') || editor.state.doc.nodeAt(editor.state.selection.from)?.marks.find((k) => k.type.name === 'comment')
@@ -1431,9 +1472,9 @@ editor.on('selectionUpdate', () => {
   if (id !== activeComment && editor.view.hasFocus()) { activeComment = id; drawComments() }
 })
 makeSheets()
-createCaret(editor, desk, { typewriter })
+caret = createCaret(editor, desk, { typewriter })
 editor.on('selectionUpdate', () => { clearTimeout(drawFoot.t); drawFoot.t = setTimeout(drawFoot, 60) })
-addEventListener('resize', () => { if (sheets.on !== onSheets() || columnNote.hidden !== (!showPages() || columns() < 2)) applyStyle() })
+addEventListener('resize', () => { if (sheets.on !== showPages()) applyStyle() })
 $('scrim').onclick = () => app.classList.add('nonav')
 if (innerWidth <= 760) app.classList.add('nonav')
 
@@ -1481,4 +1522,4 @@ start().then(async () => {
   if (store.get('justUpdated')) { store.set('justUpdated', false); toast(`Colofon is now version ${update.VERSION}.`) }
   if (store.get('updateRepo') && Date.now() - store.get('updateChecked', 0) > 72e6) lookForUpdate().catch(() => {})
 })
-if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, setReview, draftsOn, draftsOff, toReview, get sheets() { return sheets } }
+if (import.meta.env.DEV || import.meta.env.VITE_TEST || location.hash === '#test') window.colofon = { get P() { return P }, get editor() { return editor }, show, openPath, gather, odt, printPage, webPage, sync, setGit: (c, t) => { store.set(gitKey(), c); token = t }, runExport, refreshZotero, update, applyUpdate, flatten, setReview, templateDialog, TEMPLATES, draftsOn, draftsOff, toReview, get sheets() { return sheets } }
