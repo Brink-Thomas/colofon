@@ -9,6 +9,12 @@ import x7 from '@fontsource/libertinus-serif/files/libertinus-serif-latin-ext-70
 import g from '@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?inline'
 import gi from '@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-italic.woff2?inline'
 import gx from '@fontsource-variable/source-sans-3/files/source-sans-3-latin-ext-wght-normal.woff2?inline'
+import u4 from '@fontsource/ubuntu/files/ubuntu-latin-400-normal.woff2?inline'
+import u4i from '@fontsource/ubuntu/files/ubuntu-latin-400-italic.woff2?inline'
+import u7 from '@fontsource/ubuntu/files/ubuntu-latin-700-normal.woff2?inline'
+import w4 from '@fontsource/ubuntu/files/ubuntu-latin-ext-400-normal.woff2?inline'
+import w4i from '@fontsource/ubuntu/files/ubuntu-latin-ext-400-italic.woff2?inline'
+import w7 from '@fontsource/ubuntu/files/ubuntu-latin-ext-700-normal.woff2?inline'
 import m from '@fontsource/libertinus-math/files/libertinus-math-latin-400-normal.woff2?inline'
 
 const LATIN = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
@@ -20,9 +26,11 @@ const SERIF = [[s4, 400, 'normal', LATIN], [s4i, 400, 'italic', LATIN], [s7, 700
   .map((a) => face('Libertinus Serif', ...a)).join('\n')
 const SANS = [[g, '200 900', 'normal', LATIN], [gi, '200 900', 'italic', LATIN], [gx, '200 900', 'normal', EXT]]
   .map((a) => face('Source Sans 3', ...a)).join('\n')
+const UBUNTU = [[u4, 400, 'normal', LATIN], [u4i, 400, 'italic', LATIN], [u7, 700, 'normal', LATIN], [w4, 400, 'normal', EXT], [w4i, 400, 'italic', EXT], [w7, 700, 'normal', EXT]]
+  .map((a) => face('Ubuntu', ...a)).join('\n')
 const MATH = face('Libertinus Math', m, 400, 'normal')
 
-export const ALL_FONTS = [SERIF, SANS, MATH].join('\n')
+export const ALL_FONTS = [SERIF, SANS, UBUNTU, MATH].join('\n')
 export const fontsFor = (css, html) => [
-  css.includes('Libertinus Serif') && SERIF, css.includes('Source Sans 3') && SANS, html.includes('<math') && MATH,
+  css.includes('Libertinus Serif') && SERIF, css.includes('Source Sans 3') && SANS, /\bUbuntu\b(?! (?:Mono|Sans|Condensed))/.test(css) && UBUNTU, html.includes('<math') && MATH,
 ].filter(Boolean).join('\n')

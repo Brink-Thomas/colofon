@@ -82,6 +82,7 @@ input, textarea { caret-color: var(--caret); }
 .sheetgap .notes { padding: 6px var(--mr) 0 var(--ml); font-size: 9.4pt; color: var(--ink); opacity: .8; } .sheetgap .notes::before { content: ''; display: block; width: 25%; border-top: 1px solid currentColor; margin-bottom: 5px; } .sheetgap .notes > span { display: block; } .sheetgap .notes b { font-size: .75em; vertical-align: super; line-height: 0; }
 .sheetgap .cover { box-sizing: border-box; padding: var(--mt) var(--mr) var(--mb) var(--ml); color: var(--ink); font-size: var(--size); line-height: var(--leading); cursor: pointer; }
 .focusing .ProseMirror > .sheetgap { opacity: 1; } .focusing #desk.paper #sheet { margin: 24px auto 60vh; } .paper.paper #sheet, .typing .paper #sheet, .focusing .paper #sheet { padding: 0; }
+#colnote { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; padding: 7px 16px; background: var(--wash); border-bottom: 1px solid var(--line); color: var(--soft); font-size: 13.5px; } #colnote[hidden], .focusing #colnote { display: none; }
 
 /* Goal */
 .popover.wide:not(.menu) { width: min(360px, calc(100vw - 16px)); padding: 18px; } .stats .big { display: flex; gap: 16px; align-items: center; } .stats .big b { display: block; font-size: 30px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; } .stats .big span { display: block; color: var(--soft); font-size: 14px; } .stats .big .streak { color: var(--ui-accent); font-weight: 600; }
@@ -117,7 +118,7 @@ input, textarea { caret-color: var(--caret); }
 .atom-mathBlock { text-align: center; padding: .4em 0; margin: .8em 0; border-radius: 6px; overflow-x: auto; overflow-y: hidden; }
 .atom-directive { cursor: default; margin: 1em 0; } .atom-directive a { pointer-events: none; } .atom-directive .listhead { margin-top: .6em; }
 .atom-directive .empty { display: block; padding: .7em 1em; border: 1px dashed var(--line); border-radius: 6px; color: var(--soft); font: 14px var(--ui); }
-.atom-directive[data-kind=pagebreak] { display: flex; align-items: center; gap: 12px; color: var(--soft); font: 13px var(--ui); } .atom-directive[data-kind=pagebreak]::before, .atom-directive[data-kind=pagebreak]::after { content: ''; flex: 1; border-top: 1px dashed currentColor; }
+.atom-directive:is([data-kind=pagebreak], [data-kind=columnbreak]) { display: flex; align-items: center; gap: 12px; color: var(--soft); font: 13px var(--ui); } .atom-directive:is([data-kind=pagebreak], [data-kind=columnbreak])::before, .atom-directive:is([data-kind=pagebreak], [data-kind=columnbreak])::after { content: ''; flex: 1; border-top: 1px dashed currentColor; }
 .math-error { color: var(--red); }
 .ProseMirror .tableWrapper { overflow-x: auto; } .ProseMirror table { min-width: 50%; } .ProseMirror .selectedCell { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
 .ProseMirror td, .ProseMirror th { min-width: 4em; border-right: 1px solid var(--line); } .ProseMirror :is(td, th):last-child { border-right: 0; }

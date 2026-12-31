@@ -135,3 +135,24 @@ test('project: chapters count on, notes with the same name stay apart', () => {
   const a = renderDocument({ ...source, include: [0] }, {})
   assert.ok(!a.html.includes('Literatuurlijst'), 'no empty reference list')
 })
+
+const { plainLines, plainParagraphs } = await import('../src/paste.js')
+const pasted = (text, unwrap) => { const s = parse.schema ?? parse('x').type.schema; const d = s.nodes.doc.create(null, plainParagraphs(s, plainLines(text), unwrap)); d.check(); return d }
+test('pasted verses keep their lines and survive a round trip', () => {
+  const song = 'Eerste regel\r\n  tweede regel  \r\n\r\n \r\nRefrein (2x)\r\nC  G/B  Am7\r\n\r\n'
+  const d = pasted(song), text = toMarkdown(d)
+  assert.equal(text, 'Eerste regel\\\ntweede regel\n\nRefrein (2x)\\\nC  G/B  Am7\n')
+  assert.deepEqual(parse(text).toJSON(), d.toJSON())
+  assert.match(renderDocument({ meta: {}, chapters: [text] }).html, /Eerste regel<br>\s*tweede regel/)
+})
+test('pasted hard-wrapped prose can be joined', () => {
+  assert.equal(toMarkdown(pasted('one\ntwo\n\nthree\nfour', true)), 'one two\n\nthree four\n')
+})
+test('no line of a verse turns into something else', () => {
+  for (const a of ['===', '=', '---', '- a', '+ b', '+', '1) c', '1. d', '1.', '# e', '#', '> f', '***', '~~~', '```', '| g | h |', ': cap', '$$', '$x$', '\\newcolumn', '[TOC]', '[^1]: n', '<b>x</b>', '&amp; &', '{==x==}{>>y<<}', 'a\\', '*la*', '- [ ] t', '{-}', '^[n]'])
+    for (const text of [a, `la\n${a}`, `${a}\nla`, `la\n${a}\nla\n\nla\n${a}`]) { const d = pasted(text); assert.deepEqual(parse(toMarkdown(d)).toJSON(), d.toJSON(), text) }
+})
+test('a column break is kept, and gone where there are no columns', () => {
+  assert.equal(trip('a\n\n\\newcolumn\n\nb\n'), 'a\n\n\\newcolumn\n\nb\n')
+  assert.match(renderDocument({ meta: {}, chapters: ['a\n\n\\newcolumn\n\nb\n'] }).html, /<div class="columnbreak"/)
+})

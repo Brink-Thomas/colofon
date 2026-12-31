@@ -27,7 +27,7 @@
    ========================================================================== */
 .doc {
   /* Font of the text. The first one that is installed is used.
-     Built in: 'Libertinus Serif' and 'Source Sans 3'. Any font on your computer works too,
+     Built in: 'Libertinus Serif', 'Source Sans 3' and Ubuntu. Any font on your computer works too,
      such as 'Times New Roman', Georgia, Garamond, Cambria, Arial, Calibri or Verdana. */
   --font-body: 'Libertinus Serif', 'Times New Roman', serif;
 
@@ -466,6 +466,13 @@
   @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 9pt 'Libertinus Serif', serif; }
 }
 @page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+*/
+
+/* Recipe: columns on paper, for song sheets. \newcolumn in the text starts the next one.
+@media print {
+  main.doc { column-count: 3; column-gap: 8mm; }
+  .doc p { break-inside: avoid; }
+}
 */
 
 /* Recipe: tables with lines around every cell and a shaded top row

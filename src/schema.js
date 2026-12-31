@@ -76,7 +76,7 @@ export const Directive = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes({ 'data-directive': '' }, HTMLAttributes)],
   addInputRules() {
     return [new InputRule({
-      find: /^(\[(?:TOC|LOF|LOT|BIB)\]|\\newpage)$/,
+      find: /^(\[(?:TOC|LOF|LOT|BIB)\]|\\newpage|\\newcolumn)$/,
       handler: ({ state, range, match }) => {
         const kind = Object.entries(DIRECTIVE_TEXT).find(([, v]) => v === match[1])[0]
         const $from = state.doc.resolve(range.from)
@@ -183,8 +183,21 @@ function capture(state, fn) {
 }
 const tight = (node) => { let ok = true; node.forEach((li) => { if (li.childCount > 1) li.forEach((c, _, i) => { if (i && !/List$/.test(c.type.name)) ok = false }) }); return ok }
 
+// Beyond the library's own: entities, and what only means something at the start of a line.
+function escapeMore(state) {
+  const esc = Object.getPrototypeOf(state).esc
+  state.esc = (s, first) => {
+    const start = first || state.afterBreak
+    s = esc.call(state, s, start).replace(/&(?=#?\w+;)/g, '\\&')
+    return start ? s.replace(/^(\s*)(=+\s*$|\+$)/, '$1\\$2').replace(/^(\s*\d{1,9})([.)])(?=\s|$)/, '$1\\$2') : s
+  }
+}
 const nodes = {
-  text: base.nodes.text,
+  text(state, node, parent, index) {
+    if (!Object.hasOwn(state, 'esc')) escapeMore(state)
+    state.afterBreak = index > 0 && parent?.child(index - 1).type.name === 'hardBreak'
+    state.text(node.text)
+  },
   paragraph(state, node, parent, index) {
     const caption = node.attrs.caption && parent?.maybeChild(index + 1)?.type.name === 'table'
     if (caption) state.write(': ')

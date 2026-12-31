@@ -12,6 +12,7 @@ import { ALL_FONTS } from './fonts.js'
 import { printPage, webPage, MATH_CSS } from './export-html.js'
 import { odt, pageSetup } from './export-odt.js'
 import { GitHub, syncRepo, safePath, editFile, putInReview, mergeText, mergeConfig } from './github.js'
+import { columnsOf } from './columns.js'
 import { INBOX, tidyInbox, GUARD, guardFile, readAccess } from './review/index.js'
 import { collect, remark } from './review/collect.js'
 import { newId, toMarkdown } from './schema.js'
@@ -138,7 +139,7 @@ const guard = (fn) => async (...a) => { try { return await fn(...a) } catch (e) 
 function show(p, keepScroll) {
   const top = desk.scrollTop
   P = p
-  sheets?.set(showPages())
+  sheets?.set(onSheets())
   P.counted = null
   if (finding) { finding = null; $('find').value = '' }
   sourceMode(false)
@@ -436,7 +437,11 @@ const fileMenu = () => [
 /* Page view */
 let sheets = null
 const showPages = () => !!store.get('pages') && innerWidth > 760
-const togglePages = () => { store.set('pages', !store.get('pages')); if (!source.hidden) sourceMode(false); applyStyle(); sheets.set(showPages()); drawFoot(); drawComments(); toast(showPages() ? 'Page view: sheets as they will be printed.' : 'One continuous text.') }
+// One flow of text can't be cut into columns and sheets while you type, so a style with columns stays continuous.
+const columns = () => columnsOf(fullCss(P.meta, P.css))
+const onSheets = () => showPages() && columns() < 2
+const columnNote = h('div', { id: 'colnote', role: 'note', hidden: true }, h('span', {}, 'This style sets the text in columns. You can see those in the preview, not while you write.'), h('button', { class: 'lnk', onclick: () => preview(P.project ? [P.active] : undefined) }, 'Open the preview'))
+const togglePages = () => { store.set('pages', !store.get('pages')); if (!source.hidden) sourceMode(false); applyStyle(); drawFoot(); drawComments(); if (columnNote.hidden) toast(showPages() ? 'Page view: sheets as they will be printed.' : 'One continuous text.') }
 function makeSheets() {
   const edge = (s, side, no) => {
     const slot = side === 'top' ? s.header : s.footer
@@ -665,8 +670,10 @@ function detailsPanel() {
 /* Style */
 function applyStyle() {
   const own = [themeCss(P.meta), safeCss(P.css)].join('\n')
-  docStyle.textContent = [DOC_CSS, own, showPages() ? printRules(own.replace(/\/\*[^]*?\*\//g, '')) : '', docVars(P.meta)].join('\n')
-  sheets?.reset(true)
+  docStyle.textContent = [DOC_CSS, own, onSheets() ? printRules(own.replace(/\/\*[^]*?\*\//g, '')) : '', docVars(P.meta)].join('\n')
+  columnNote.hidden = !showPages() || columns() < 2
+  if (sheets && sheets.on !== onSheets()) sheets.set(onSheets())
+  else sheets?.reset(true)
 }
 const varOf = (css, k) => new RegExp(`\\.doc\\s*\\{[^}]*?${k}\\s*:\\s*([^;}]+)`).exec(css)?.[1].trim()
 const setVar = (css, k, v) => {
@@ -684,7 +691,7 @@ function stylePanel() {
   area.oninput = () => { clearTimeout(t); t = setTimeout(() => { P.css = area.value; applyStyle(); touch('css') }, 250) }
   area.onkeydown = (e) => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end'); area.oninput() } }
   const v = (k) => varOf(P.css, k) || ''
-  const fonts = [['', 'From the theme'], ["'Libertinus Serif', serif", 'Libertinus Serif'], ["'Source Sans 3', sans-serif", 'Source Sans 3'], ["'Times New Roman', 'Liberation Serif', serif", 'Times New Roman'], ["Arial, 'Liberation Sans', sans-serif", 'Arial'], ["Calibri, Carlito, sans-serif", 'Calibri'], ["Georgia, serif", 'Georgia']]
+  const fonts = [['', 'From the theme'], ["'Libertinus Serif', serif", 'Libertinus Serif'], ["'Source Sans 3', sans-serif", 'Source Sans 3'], ["Ubuntu, sans-serif", 'Ubuntu'], ["'Times New Roman', 'Liberation Serif', serif", 'Times New Roman'], ["Arial, 'Liberation Sans', sans-serif", 'Arial'], ["Calibri, Carlito, sans-serif", 'Calibri'], ["Georgia, serif", 'Georgia']]
   if (v('--font-body') && !fonts.some(([f]) => f === v('--font-body'))) fonts.push([v('--font-body'), v('--font-body')])
   const with_ = (list, cur) => (cur && !list.some(([a]) => a === cur) ? [...list, [cur, cur]] : list)
   return [
@@ -1416,6 +1423,7 @@ async function compare(v, c) {
 
 /* ---------- Start ---------- */
 
+desk.before(columnNote)
 editor = createEditor($('sheet'), ctx)
 editor.on('selectionUpdate', () => {
   const m = editor.state.selection.$from.marks().find((k) => k.type.name === 'comment') || editor.state.doc.nodeAt(editor.state.selection.from)?.marks.find((k) => k.type.name === 'comment')
@@ -1425,7 +1433,7 @@ editor.on('selectionUpdate', () => {
 makeSheets()
 createCaret(editor, desk, { typewriter })
 editor.on('selectionUpdate', () => { clearTimeout(drawFoot.t); drawFoot.t = setTimeout(drawFoot, 60) })
-addEventListener('resize', () => { if (sheets.on !== showPages()) { applyStyle(); sheets.set(showPages()) } })
+addEventListener('resize', () => { if (sheets.on !== onSheets() || columnNote.hidden !== (!showPages() || columns() < 2)) applyStyle() })
 $('scrim').onclick = () => app.classList.add('nonav')
 if (innerWidth <= 760) app.classList.add('nonav')
 

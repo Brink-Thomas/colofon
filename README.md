@@ -51,10 +51,24 @@ Type `/` for everything you can insert, `[@` to cite, or plain Markdown:
 | `: Caption` above a table | Table caption |
 | `[TOC]` `[LOF]` `[LOT]` `[BIB]` | Contents, list of figures, list of tables, references |
 | `\newpage` | New page |
+| `\newcolumn` | New column, or a new page when the text has one column |
 
 Shortcuts: `Ctrl+K` link (with words selected), `Ctrl+Alt+M` comment, `Alt+↑/↓` move a paragraph, `Ctrl+/` show the Markdown source, `Ctrl+P` export. On a Mac, use Cmd.
 
 Comments are stored in the text as `{==words==}{>>Name (2026-12-24 10:00): remark<<}` ([CriticMarkup](https://github.com/CriticMarkup/CriticMarkup-toolkit)). They become real comments in ODT and stay out of the PDF.
+
+Pasted plain text keeps its lines, so verses and addresses stay as they are; a blank line starts a new paragraph. Use `Ctrl+Shift+V` to join the lines instead, for text that was cut off at a fixed width. Text that looks like Markdown is read as Markdown.
+
+### Columns, for song sheets
+
+Put this in your CSS. Colofon works out the height from `@page` by itself:
+
+    @media print {
+      main.doc { column-count: 3; column-gap: 8mm; }
+      .doc p { break-inside: avoid; }   /* keeps a verse in one piece */
+    }
+
+Columns show in the preview and the PDF. Page view can't show them and says so. ODT files keep one column and leave out `\newcolumn`.
 
 ## A project is a folder
 
@@ -150,8 +164,9 @@ GitHub Pages also works (*Settings → Pages → main, /docs*), but makes the te
 npm test                       text, references, merging
 python3 tests/ui/ui.py         the interface, in Chromium
 python3 tests/ui/pages.py      page layout of long documents
+python3 tests/ui/columns.py    text in columns, and pasting
 python3 tests/ui/review.py     the page for reviewers (needs wrangler)
 python3 tests/ui/desktop.py    the desktop app on Linux
 ```
 
-MIT license. Built on Tauri, Tiptap, markdown-it, Temml and Paged.js.
+MIT license. Built on Tauri, Tiptap, markdown-it, Temml and Paged.js. The Ubuntu font comes under its own license, in `licenses/Ubuntu-font.txt`.

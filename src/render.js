@@ -85,7 +85,7 @@ export function renderDocument(source, { bib = '', notes = 'end', comments = fal
     return `<mark class="comment" data-thread="${esc(JSON.stringify(thread))}" data-n="${threads.length}">`
   }
   r.comment_close = () => (marks.pop() ? '</mark>' : '')
-  r.directive = (t, i) => (t[i].info === 'pagebreak' ? `<div class="pagebreak"${at(t[i])}></div>\n` : `<!--${t[i].info}${view ? ':' + t[i].attrGet('data-b') : ''}-->`)
+  r.directive = (t, i) => (t[i].info === 'pagebreak' ? `<div class="pagebreak"${at(t[i])}></div>\n` : t[i].info === 'columnbreak' ? `<div class="columnbreak"${at(t[i])}></div>\n` : `<!--${t[i].info}${view ? ':' + t[i].attrGet('data-b') : ''}-->`)
   if (view) for (const k of ['fence', 'code_block']) { const was = r[k]; r[k] = (t, i, o, e, s) => { const n = at(t[i]); t[i].attrs = null; return was(t, i, o, e, s).replace('<pre', '<pre' + n) } }
   r.image = (t, i) => `<img src="${esc(image(t[i].attrGet('src')))}" alt="${esc(R.renderInlineAsText(t[i].children, md.options, env))}">`
 

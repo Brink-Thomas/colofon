@@ -280,6 +280,7 @@ export async function odt({ source, bib, css, images = (s) => s, titlePage = tru
       return `<text:h text:style-name="Heading_20_${l}${first ? '_break' : ''}" text:outline-level="${l}"${plain ? ' text:is-list-header="true"' : ''}>${mark(el.id, inline(el).trim())}</text:h>`
     }
     if (el.classList.contains('pagebreak')) { breaks.before = true; return '' }
+    if (el.classList.contains('columnbreak')) return '' // an ODT has one column
     let brk = ''
     if (breaks.before) { breaks.before = false; brk = '<text:p text:style-name="PageBreak"/>' }
     if (el.classList.contains('math-block')) return brk + p('Formula', inline(el))

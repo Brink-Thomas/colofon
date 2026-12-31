@@ -6,6 +6,7 @@ import { PROBE } from './pages.js'
 import { renderDocument, esc } from './render.js'
 import { fullCss, flatten, safeCss } from './themes.js'
 import { fontsFor } from './fonts.js'
+import { columnsOf, BREAKS, COLUMNS } from './columns.js'
 import { reviewCss, reviewJs } from './review/index.js'
 
 // Paged.js can mistake the line ends between blocks for content, and then leave headings alone at the foot of a page.
@@ -87,7 +88,7 @@ addEventListener('DOMContentLoaded', async () => {
 })
 addEventListener('message', (e) => { if (e.data === 'print') print() })
 </script>`
-  const fonts = `<style data-pagedjs-ignore>${fontsFor(styles, html)}\n${MATH_CSS}${SCREEN}</style>`
+  const fonts = `<style data-pagedjs-ignore>${fontsFor(styles, html)}\n${MATH_CSS}${SCREEN}${BREAKS}${columnsOf(styles) > 1 ? COLUMNS : ''}</style>`
   return page(meta, styles, `<main class="doc">${tighten(group(html, breaksChapters(styles)))}</main>`, fonts + boot).replace('<html ', '<html data-autoprint="0" ')
 }
 

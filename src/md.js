@@ -2,7 +2,7 @@
 // both exports, so all of them agree about what a document means.
 import MarkdownIt from 'markdown-it'
 
-const DIRECTIVES = { '\\newpage': 'pagebreak', '[TOC]': 'toc', '[LOF]': 'lof', '[LOT]': 'lot', '[BIB]': 'bib' }
+const DIRECTIVES = { '\\newpage': 'pagebreak', '\\newcolumn': 'columnbreak', '[TOC]': 'toc', '[LOF]': 'lof', '[LOT]': 'lot', '[BIB]': 'bib' }
 export const DIRECTIVE_TEXT = Object.fromEntries(Object.entries(DIRECTIVES).map(([k, v]) => [v, k]))
 
 /* {==text==}{>>Name (2026-01-31 14:05): remark<<} — CriticMarkup, with name and date in front */

@@ -9,7 +9,7 @@ body { margin: 0; background: var(--bg); }
 .doc .titlepage { padding: 6vh 0 5vh; } .doc .titlepage .titles { margin: 1.2em 0 1.6em; }
 .doc .titlepage p:not(.title, .subtitle) { margin: 0 0 .2em; }
 .doc .toc a::after { content: none; }
-.doc .pagebreak { display: none; }
+.doc .pagebreak, .doc .columnbreak { display: none; }
 .doc table { display: block; overflow-x: auto; width: max-content; max-width: 100%; }
 .doc .notes { margin-top: 3em; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-size: .9em; }
 .doc .fnref { line-height: 0; } .doc .fnref a { padding: 0 .15em; color: #1f3fd1; font-weight: 600; }

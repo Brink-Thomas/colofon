@@ -1,6 +1,7 @@
 import { Editor, Extension } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extensions'
 import { Plugin, PluginKey, NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { plainLines, plainParagraphs } from './paste.js'
 import { DOMSerializer, Slice, Fragment } from '@tiptap/pm/model'
 import { computePosition, offset, flip, shift, size } from '@floating-ui/dom'
 import { baseExtensions, makeParser, toMarkdown, Figure, InlineImage, MathInline, MathBlock, Footnote, Citation, Directive, newId } from './schema.js'
@@ -91,7 +92,7 @@ const citationEdit = (ctx) => ({
   },
 })
 
-const LABEL = { toc: 'Table of contents', lof: 'List of figures', lot: 'List of tables', bib: 'References', pagebreak: 'New page' }
+const LABEL = { toc: 'Table of contents', lof: 'List of figures', lot: 'List of tables', bib: 'References', pagebreak: 'New page', columnbreak: 'New column' }
 
 export function viewExtensions(ctx) {
   const withView = (ext, view) => ext.extend({ addNodeView: () => view })
@@ -105,7 +106,7 @@ export function viewExtensions(ctx) {
       draw(el, n, c) {
         const kind = n.attrs.kind
         el.dataset.kind = kind
-        if (kind === 'pagebreak') return el.replaceChildren(h('span', {}, LABEL.pagebreak))
+        if (kind === 'pagebreak' || kind === 'columnbreak') return el.replaceChildren(h('span', {}, LABEL[kind]))
         el.innerHTML = c.listing(kind) || `<span class="empty">${LABEL[kind]}: nothing to list yet</span>`
       },
     })),
@@ -170,6 +171,7 @@ export const slashItems = (ctx) => [
   ['List of tables', '[LOT]', '', directive('lot')],
   ['References', '[BIB]', 'bibliography sources literature', directive('bib')],
   ['Page break', '\\newpage', 'new', directive('pagebreak')],
+  ['Column break', '\\newcolumn', 'new columns', directive('columnbreak')],
   ['Divider', '---', 'horizontal rule line', (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run()],
 ]
 
@@ -236,6 +238,28 @@ export async function place(el, ref, placement = 'bottom-start') {
 
 const looksLikeMarkdown = (t) => /^(#{1,6} |[-*+] |\d+[.)] |> |```|\$\$|\|.*\|)/m.test(t) || /\*\*[^*\n]+\*\*|\]\(\S+\)|\[@\w/.test(t)
 
+/**
+ * Pasted plain text. Lines stay lines and blank lines separate paragraphs, so verses keep their
+ * shape. With unwrap, the lines of a paragraph are joined: for text that was cut off at a width.
+ */
+function pastePlain(view, text, unwrap) {
+  const { state } = view, { schema } = state, { $from } = state.selection
+  const blocks = plainLines(text)
+  if (!blocks.length) return false
+  const marks = state.storedMarks || $from.marks()
+  const node = (t) => schema.text(t, marks)
+  // A table cell or caption is one line in Markdown.
+  if ($from.parent.type.name === 'figure' || /^table/.test($from.node(-1)?.type.name)) {
+    view.dispatch(state.tr.replaceSelectionWith(node(blocks.flat().join(' ')), false).scrollIntoView())
+    return true
+  }
+  // So is a heading: what follows its first line starts a paragraph.
+  if ($from.parent.type.name === 'heading' && !unwrap && blocks[0].length > 1) blocks.splice(0, 1, [blocks[0][0]], blocks[0].slice(1))
+  const paragraphs = plainParagraphs(schema, blocks, unwrap, marks)
+  view.dispatch(state.tr.replaceSelection(new Slice(Fragment.from(paragraphs), 1, 1)).scrollIntoView())
+  return true
+}
+
 const Shortcuts = (ctx) => Extension.create({
   name: 'colofon',
   addKeyboardShortcuts() {
@@ -267,7 +291,11 @@ const Shortcuts = (ctx) => Extension.create({
           if (files.length && !e.clipboardData.getData('text/html').includes('<p')) { files.forEach(ctx.addImage); return true }
           const text = e.clipboardData?.getData('text/plain')
           if (!text || view.state.selection.$from.parent.type.spec.code) return false
-          if (e.clipboardData.getData('text/html').includes('data-pm-slice') || !looksLikeMarkdown(text)) return false
+          const html = e.clipboardData.getData('text/html')
+          if (html.includes('data-pm-slice')) return false
+          // Ctrl+Shift+V. Shift+Insert (45) is an ordinary paste.
+          const unwrap = view.input.shiftKey && view.input.lastKeyCode !== 45
+          if (!looksLikeMarkdown(text)) return html && !unwrap ? false : pastePlain(view, text, unwrap)
           const doc = parse(text)
           const single = doc.childCount === 1 && doc.firstChild.type.name === 'paragraph'
           view.dispatch(view.state.tr.replaceSelection(single ? new Slice(doc.content, 1, 1) : new Slice(doc.content, 0, 0)).scrollIntoView())
